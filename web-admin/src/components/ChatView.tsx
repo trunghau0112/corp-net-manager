@@ -94,6 +94,9 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
       if (activeRoomIdRef.current) {
         socket.emit('join_room', { roomId: activeRoomIdRef.current });
       }
+      setTimeout(() => {
+        apiFetch('/api/hr/directory').then(setAllUsers).catch(() => {});
+      }, 300);
     });
 
     socket.on('new_message', (msg: any) => {
