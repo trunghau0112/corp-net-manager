@@ -1,6 +1,6 @@
 @echo off
 title LAN-HR Enterprise Server - 1-Click Launcher
-setlocal
+setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 echo [1/3] Khoi dong Backend API (Port 4000)...
@@ -16,9 +16,9 @@ if %errorlevel% neq 0 (
     winget install --id Cloudflare.cloudflared -e --accept-package-agreements --accept-source-agreements
 )
 
-if exist "%USERPROFILE%\.cloudflared\config.yml" (
-    cloudflared tunnel route dns 3c24cf01-2d7c-46d5-8850-60b0572cab27 checkin.lambofx.net >nul 2>nul
-    start "LAN-HR Tunnel (checkin.lambofx.net)" cmd /k "cloudflared tunnel run 3c24cf01-2d7c-46d5-8850-60b0572cab27"
+if exist "%~dp0tunnel.token" (
+    set /p TUNNEL_TOKEN=<"%~dp0tunnel.token"
+    start "LAN-HR Tunnel (checkin.lambofx.net)" cmd /k "cloudflared tunnel run --token !TUNNEL_TOKEN!"
     echo.
     echo ======================================================
     echo  HE THONG DA SAN SANG!
@@ -30,7 +30,7 @@ if exist "%USERPROFILE%\.cloudflared\config.yml" (
     echo.
     echo ======================================================
     echo  HE THONG DA SAN SANG (Quick Tunnel)!
-    echo  Xem link https://....trycloudflare.com trong cua so Tunnel.
+    echo  Luu y: De dung domain rieng, tao file tunnel.token chua Token Cloudflare.
     echo ======================================================
 )
 pause

@@ -4,6 +4,7 @@ dist/
 build/
 .env
 .env.local
+tunnel.token
 *.db
 *.db-journal
 uploads/
