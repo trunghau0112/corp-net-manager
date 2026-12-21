@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 import { Monitor, Power, Lock, Unlock, KeyRound, Wrench, Server, Check, X, MessageSquare, UserCheck, ScreenShare, Laptop } from 'lucide-react';
-import { apiFetch, getApiBase } from '@/lib/api';
+import { apiFetch, getSocketConfig } from '@/lib/api';
 import RemoteViewerModal from '@/components/RemoteViewerModal';
 
 const TICKET_STATUS_BADGE: Record<string, string> = {
@@ -78,7 +78,8 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
   useEffect(() => {
     load();
     const token = localStorage.getItem('lan_hr_token');
-    const socket = io(getApiBase(), { auth: { token } });
+    const { url, transports } = getSocketConfig();
+    const socket = io(url, { auth: { token }, transports });
     socket.on('ticket_created', () => load());
     socket.on('ticket_updated', () => load());
     return () => {

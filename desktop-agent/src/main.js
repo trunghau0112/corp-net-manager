@@ -111,6 +111,9 @@ function createWindow() {
 
 function openWorkspaceWindow(token) {
   const targetUrl = token ? `${WEB_URL}/?autoToken=${encodeURIComponent(token)}` : WEB_URL;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.hide();
+  }
   if (workspaceWindow && !workspaceWindow.isDestroyed()) {
     if (token) {
       workspaceWindow.loadURL(targetUrl);
@@ -190,11 +193,15 @@ ipcMain.handle('get-desktop-source', async () => {
 });
 
 ipcMain.handle('ask-remote-consent', async (_e, { itName, ticketTitle }) => {
-  if (mainWindow) {
-    mainWindow.show();
-    mainWindow.focus();
+  const parentWin =
+    workspaceWindow && !workspaceWindow.isDestroyed() && workspaceWindow.isVisible()
+      ? workspaceWindow
+      : mainWindow;
+  if (parentWin && !parentWin.isDestroyed()) {
+    if (!parentWin.isVisible()) parentWin.show();
+    parentWin.focus();
   }
-  const res = await dialog.showMessageBox(mainWindow, {
+  const res = await dialog.showMessageBox(parentWin, {
     type: 'question',
     buttons: ['Đồng ý cho phép', 'Từ chối'],
     defaultId: 0,

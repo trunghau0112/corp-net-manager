@@ -13,7 +13,7 @@ import {
   Menu,
   Bell,
 } from 'lucide-react';
-import { apiFetch, getApiBase } from '@/lib/api';
+import { apiFetch, getSocketConfig } from '@/lib/api';
 import LoginView from '@/components/LoginView';
 import ChatView from '@/components/ChatView';
 import LeaveAndRequestsView from '@/components/LeaveAndRequestsView';
@@ -47,7 +47,8 @@ export default function HomePage() {
     if (!user) return;
     refreshTicketBadge();
     const token = localStorage.getItem('lan_hr_token');
-    const socket = io(getApiBase(), { auth: { token } });
+    const { url, transports } = getSocketConfig();
+    const socket = io(url, { auth: { token }, transports });
 
     socket.on('ticket_created', (t: any) => {
       refreshTicketBadge();

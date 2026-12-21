@@ -14,7 +14,7 @@ import {
   CheckCheck,
   FileText,
 } from 'lucide-react';
-import { apiFetch, getApiBase } from '@/lib/api';
+import { apiFetch, getApiBase, getSocketConfig } from '@/lib/api';
 
 const STICKERS = [
   { id: 'stk_ok', label: 'OK Sếp!', emoji: '🫡', bg: 'bg-blue-100 text-blue-800' },
@@ -72,7 +72,8 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
     apiFetch('/api/hr/directory').then(setAllUsers).catch(() => {});
 
     const token = localStorage.getItem('lan_hr_token');
-    const socket = io(getApiBase(), { auth: { token } });
+    const { url, transports } = getSocketConfig();
+    const socket = io(url, { auth: { token }, transports });
     socketRef.current = socket;
 
     socket.on('new_message', (msg: any) => {

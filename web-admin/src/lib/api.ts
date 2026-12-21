@@ -7,6 +7,24 @@ export function getApiBase() {
   return API_BASE;
 }
 
+export function getSocketConfig(): { url: string; transports: ('polling' | 'websocket')[] } {
+  if (typeof window === 'undefined') {
+    return { url: API_BASE, transports: ['polling', 'websocket'] };
+  }
+  const { protocol, hostname } = window.location;
+  const isLocalHttp =
+    protocol === 'http:' &&
+    (hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname.startsWith('192.168.') ||
+      hostname.startsWith('10.') ||
+      hostname.startsWith('172.'));
+  if (isLocalHttp) {
+    return { url: `http://${hostname}:4000`, transports: ['websocket', 'polling'] };
+  }
+  return { url: '', transports: ['polling'] };
+}
+
 export function getMobileDeviceId(): string {
   if (typeof window === 'undefined') return '';
   let id = localStorage.getItem('lan_hr_device_id');

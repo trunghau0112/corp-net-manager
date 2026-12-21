@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { Monitor, X, MousePointer2 } from 'lucide-react';
-import { getApiBase } from '@/lib/api';
+import { getSocketConfig } from '@/lib/api';
 
 interface RemoteViewerModalProps {
   targetUserId: string;
@@ -29,7 +29,8 @@ export default function RemoteViewerModal({
 
   useEffect(() => {
     const token = localStorage.getItem('lan_hr_token');
-    const socket = io(getApiBase(), { auth: { token } });
+    const { url, transports } = getSocketConfig();
+    const socket = io(url, { auth: { token }, transports });
     socketRef.current = socket;
     const sessionId = sessionIdRef.current;
 

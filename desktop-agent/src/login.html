@@ -249,7 +249,13 @@
 
     async function setupRemoteAgentSocket() {
       await loadSocketIoScript(config.serverApi);
-      socket = window.io(config.serverApi, { auth: { token: jwtToken } });
+      if (socket) {
+        try { socket.disconnect(); } catch {}
+      }
+      socket = window.io(config.serverApi, {
+        auth: { token: jwtToken },
+        transports: ['websocket', 'polling'],
+      });
       socket.on('connect', () => {
         socket.emit('remote_register_agent');
       });
