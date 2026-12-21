@@ -30,6 +30,7 @@ export default function App() {
   // QR Scanner state
   const [permission, requestPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
+  const [manualCode, setManualCode] = useState('');
   const scanLockRef = useRef(false);
 
   // Sale check-in state
@@ -130,17 +131,18 @@ export default function App() {
     setUser(null);
   };
 
-  const onQrScanned = async ({ data }: { data: string }) => {
-    if (scanLockRef.current) return;
-    const clean = (data || '').trim();
-    if (!clean.startsWith('QRLOGIN:')) return;
-    scanLockRef.current = true;
-    setScanning(false);
+  const processQrOrPin = async (raw: string) => {
+    const clean = (raw || '').trim();
+    if (!clean.startsWith('QRLOGIN:') && !/^\d{6}$/.test(clean)) {
+      Alert.alert('Mã không hợp lệ', 'Vui lòng quét mã QR trên màn hình Desktop Agent hoặc nhập đúng 6 số.');
+      scanLockRef.current = false;
+      return;
+    }
 
     try {
       const info = await apiCall(`/api/auth/qr-login/inspect?token=${encodeURIComponent(clean)}`);
       Alert.alert(
-        'Xác nhận đăng nhập PC',
+        'Xác nhận đăng nhập & Check-in PC',
         `Bạn có chắc muốn đăng nhập tài khoản ${user.fullName} & Check-in trên máy:\n\nMáy: ${info.hostname}\nIP LAN: ${info.ipAddress}`,
         [
           {
@@ -151,13 +153,14 @@ export default function App() {
             },
           },
           {
-            text: 'Đồng ý đăng nhập PC',
+            text: 'Đồng ý',
             onPress: async () => {
               try {
                 const res = await apiCall('/api/auth/qr-login/confirm', {
                   method: 'POST',
                   body: JSON.stringify({ sessionToken: info.sessionToken, mobileDeviceId: deviceId }),
                 });
+                setManualCode('');
                 Alert.alert('Thành công', res.message);
               } catch (err: any) {
                 Alert.alert('Lỗi', err.message);
@@ -169,10 +172,19 @@ export default function App() {
         ],
       );
     } catch (e: any) {
-      Alert.alert('Không thể quét mã', e.message, [
+      Alert.alert('Không thể xác thực', e.message, [
         { text: 'OK', onPress: () => (scanLockRef.current = false) },
       ]);
     }
+  };
+
+  const onQrScanned = async ({ data }: { data: string }) => {
+    if (scanLockRef.current) return;
+    const clean = (data || '').trim();
+    if (!clean.startsWith('QRLOGIN:')) return;
+    scanLockRef.current = true;
+    setScanning(false);
+    await processQrOrPin(clean);
   };
 
   const handleSaleVisitCheckin = async () => {
@@ -352,26 +364,32 @@ export default function App() {
       <ScrollView contentContainerStyle={styles.body}>
         {tab === 'qr' && (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Quét QR Đăng Nhập Máy Tính PC</Text>
+            <Text style={styles.cardTitle}>Quét QR Đăng Nhập & Check-in PC</Text>
             <Text style={styles.cardSub}>
-              Kết nối Wifi LAN công ty và đưa Camera vào mã QR trên màn hình Desktop Agent để đăng nhập tức thì.
+              Kết nối Wifi LAN công ty và đưa Camera vào mã QR trên màn hình Desktop Agent để đăng nhập & chấm công tức thì.
             </Text>
 
             {scanning ? (
               <View style={styles.cameraWrap}>
-                <CameraView
-                  style={styles.camera}
-                  facing="back"
-                  barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-                  onBarcodeScanned={onQrScanned}
-                />
+                <View style={{ position: 'relative' }}>
+                  <CameraView
+                    style={styles.camera}
+                    facing="back"
+                    barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                    onBarcodeScanned={onQrScanned}
+                  />
+                  <View style={styles.scanOverlay}>
+                    <View style={styles.scanBox} />
+                    <Text style={styles.scanHint}>Đưa mã QR trên màn hình PC vào khung</Text>
+                  </View>
+                </View>
                 <TouchableOpacity style={styles.stopBtn} onPress={() => setScanning(false)}>
                   <Text style={styles.primaryBtnText}>Đóng Camera</Text>
                 </TouchableOpacity>
               </View>
             ) : (
               <TouchableOpacity
-                style={styles.primaryBtn}
+                style={[styles.primaryBtn, { backgroundColor: '#2563eb' }]}
                 onPress={async () => {
                   if (!permission?.granted) {
                     const res = await requestPermission();
@@ -384,9 +402,30 @@ export default function App() {
                   setScanning(true);
                 }}
               >
-                <Text style={styles.primaryBtnText}>Mở Camera Quét QR (Giống Zalo)</Text>
+                <Text style={styles.primaryBtnText}>Mở Camera Quét QR</Text>
               </TouchableOpacity>
             )}
+
+            <View style={{ marginTop: 18, paddingTop: 16, borderTopWidth: 1, borderColor: '#e2e8f0' }}>
+              <Text style={styles.label}>Hoặc nhập mã 6 số trên màn hình PC</Text>
+              <TextInput
+                style={styles.input}
+                value={manualCode}
+                onChangeText={setManualCode}
+                keyboardType="number-pad"
+                maxLength={6}
+                placeholder="VD: 482915"
+              />
+              <TouchableOpacity
+                style={styles.primaryBtn}
+                onPress={() => {
+                  scanLockRef.current = true;
+                  processQrOrPin(manualCode);
+                }}
+              >
+                <Text style={styles.primaryBtnText}>Xác nhận bằng 6 số</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         )}
 
@@ -509,5 +548,29 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 16, fontWeight: '700', color: '#0f172a', marginBottom: 6 },
   cardSub: { fontSize: 12, color: '#64748b', marginBottom: 16, lineHeight: 18 },
   cameraWrap: { borderRadius: 12, overflow: 'hidden' },
-  camera: { width: '100%', height: 320 },
+  camera: { width: '100%', height: 340 },
+  scanOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.28)',
+  },
+  scanBox: {
+    width: 210,
+    height: 210,
+    borderWidth: 2.5,
+    borderColor: '#38bdf8',
+    borderRadius: 14,
+    backgroundColor: 'transparent',
+  },
+  scanHint: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 14,
+    backgroundColor: 'rgba(15,23,42,0.75)',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
 });

@@ -330,6 +330,8 @@
       config = await window.lanHrAgent.getConfig();
       document.getElementById('hwMeta').innerText =
         `Host: ${hwInfo.hostname}\nUUID: ${hwInfo.hardwareUuid}\nMACs: ${hwInfo.macAddresses.join(', ')}`;
+      // Auto-start QR login on launch (Zalo PC / Telegram Desktop style)
+      document.getElementById('tabQrBtn').click();
     })();
 
     async function doDirectPcCheckin(userObj) {
