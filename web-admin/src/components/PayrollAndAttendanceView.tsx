@@ -68,14 +68,17 @@ export default function PayrollAndAttendanceView({ currentUser }: { currentUser:
   };
 
   const handleLock = async () => {
+    if (!confirm(`Xác nhận chốt công tháng ${month}/${year}? Sau khi chốt, bảng công sẽ bị khóa chỉnh sửa.`)) return;
     try {
       setErr('');
+      setMsg('');
       await apiFetch('/api/hr/payroll/lock', {
         method: 'POST',
         body: JSON.stringify({ month, year }),
       });
       setMsg(`Đã chốt số bảng công tháng ${month}/${year}!`);
     } catch (e: any) {
+      setMsg('');
       setErr(e.message || 'Không thể chốt công tháng');
     }
   };
@@ -83,21 +86,28 @@ export default function PayrollAndAttendanceView({ currentUser }: { currentUser:
   const handleCheckout = async () => {
     try {
       setErr('');
+      setMsg('');
       const res = await apiFetch('/api/attendance/checkout', { method: 'POST' });
-      const outStr = new Date(res.checkOutAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      const outStr = res?.checkOutAt
+        ? new Date(res.checkOutAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+        : new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
       setMsg(`Đã Check-out thành công lúc ${outStr}!`);
       load();
     } catch (e: any) {
+      setMsg('');
       setErr(e.message || 'Không thể Check-out');
     }
   };
 
   const handleConfirmAutoCheckout = async (logId: string) => {
     try {
+      setErr('');
+      setMsg('');
       await apiFetch(`/api/attendance/logs/${logId}/confirm`, { method: 'POST' });
       setMsg('Đã xác nhận giờ Checkout!');
       load();
     } catch (e: any) {
+      setMsg('');
       setErr(e.message);
     }
   };
@@ -193,18 +203,26 @@ export default function PayrollAndAttendanceView({ currentUser }: { currentUser:
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 tabular-nums">
-                {summary.map((r) => (
-                  <tr key={r.userId} className="hover:bg-slate-50">
-                    <td className="px-4 py-2.5 font-mono text-slate-500">{r.employeeCode}</td>
-                    <td className="px-4 py-2.5 font-semibold text-slate-900">{r.fullName}</td>
-                    <td className="px-4 py-2.5 text-slate-600">{r.department}</td>
-                    <td className="px-4 py-2.5">{r.workDays}</td>
-                    <td className="px-4 py-2.5 text-blue-700">{r.paidLeaveDays}</td>
-                    <td className="px-4 py-2.5 text-red-600">{r.unpaidLeaveDays}</td>
-                    <td className="px-4 py-2.5 font-bold text-emerald-700">{r.totalPaidDays}</td>
-                    <td className="px-4 py-2.5 text-amber-700">{r.lateMinutes}p</td>
+                {summary.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
+                      Chưa có dữ liệu bảng công trong tháng {month}/{year}.
+                    </td>
                   </tr>
-                ))}
+                ) : (
+                  summary.map((r) => (
+                    <tr key={r.userId} className="hover:bg-slate-50">
+                      <td className="px-4 py-2.5 font-mono text-slate-500">{r.employeeCode}</td>
+                      <td className="px-4 py-2.5 font-semibold text-slate-900">{r.fullName}</td>
+                      <td className="px-4 py-2.5 text-slate-600">{r.department}</td>
+                      <td className="px-4 py-2.5">{r.workDays}</td>
+                      <td className="px-4 py-2.5 text-blue-700">{r.paidLeaveDays}</td>
+                      <td className="px-4 py-2.5 text-red-600">{r.unpaidLeaveDays}</td>
+                      <td className="px-4 py-2.5 font-bold text-emerald-700">{r.totalPaidDays}</td>
+                      <td className="px-4 py-2.5 text-amber-700">{r.lateMinutes}p</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -228,7 +246,14 @@ export default function PayrollAndAttendanceView({ currentUser }: { currentUser:
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 tabular-nums">
-              {logs.map((l) => (
+              {logs.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                    Chưa có nhật ký chấm công trong tháng {month}/{year}.
+                  </td>
+                </tr>
+              ) : (
+                logs.map((l) => (
                 <tr key={l.id} className="hover:bg-slate-50">
                   <td className="px-4 py-2.5 font-medium">{l.date}</td>
                   <td className="px-4 py-2.5 font-semibold text-slate-900">{l.user?.fullName}</td>
@@ -248,10 +273,20 @@ export default function PayrollAndAttendanceView({ currentUser }: { currentUser:
                       className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                         l.status === 'LATE'
                           ? 'bg-amber-100 text-amber-800'
+                          : l.status === 'ABSENT'
+                          ? 'bg-red-100 text-red-700'
+                          : l.status === 'LEAVE'
+                          ? 'bg-blue-100 text-blue-700'
                           : 'bg-emerald-100 text-emerald-800'
                       }`}
                     >
-                      {l.status === 'LATE' ? `Muộn ${l.lateMinutes}p` : 'Đúng giờ'}
+                      {l.status === 'LATE'
+                        ? `Muộn ${l.lateMinutes}p`
+                        : l.status === 'ABSENT'
+                        ? 'Vắng mặt'
+                        : l.status === 'LEAVE'
+                        ? 'Nghỉ phép'
+                        : 'Đúng giờ'}
                     </span>
                     {l.needsConfirmation && l.userId === currentUser.id && (
                       <button
@@ -263,7 +298,7 @@ export default function PayrollAndAttendanceView({ currentUser }: { currentUser:
                     )}
                   </td>
                 </tr>
-              ))}
+              )))}
             </tbody>
           </table>
         </div>

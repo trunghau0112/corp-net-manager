@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 import {
+  LayoutDashboard,
   MessageSquare,
   CalendarDays,
   FileSpreadsheet,
@@ -12,9 +13,11 @@ import {
   LogOut,
   Menu,
   Bell,
+  X,
 } from 'lucide-react';
 import { apiFetch, getSocketConfig } from '@/lib/api';
 import LoginView from '@/components/LoginView';
+import DashboardView from '@/components/DashboardView';
 import ChatView from '@/components/ChatView';
 import LeaveAndRequestsView from '@/components/LeaveAndRequestsView';
 import PayrollAndAttendanceView from '@/components/PayrollAndAttendanceView';
@@ -22,17 +25,27 @@ import SaleCheckinView from '@/components/SaleCheckinView';
 import NetworkAndItView from '@/components/NetworkAndItView';
 import StaffManagementView from '@/components/StaffManagementView';
 
-type TabKey = 'chat' | 'leaves' | 'payroll' | 'sale' | 'staff' | 'network';
+type TabKey = 'dashboard' | 'chat' | 'leaves' | 'payroll' | 'sale' | 'staff' | 'network';
+
+interface NotificationItem {
+  id: string;
+  text: string;
+  time: string;
+  tab: TabKey;
+  read: boolean;
+}
 
 export default function HomePage() {
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<TabKey>('chat');
+  const [activeTab, setActiveTab] = useState<TabKey>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openTicketCount, setOpenTicketCount] = useState(0);
   const [pendingLeaveCount, setPendingLeaveCount] = useState(0);
   const [pendingUserReqCount, setPendingUserReqCount] = useState(0);
-  const [toastMsg, setToastMsg] = useState('');
+  const [toastMsg, setToastMsg] = useState<{ text: string; tab: TabKey } | null>(null);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [oldPw, setOldPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [pwErr, setPwErr] = useState('');
@@ -74,15 +87,25 @@ export default function HomePage() {
     const { url, transports } = getSocketConfig();
     const socket = io(url, { auth: { token }, transports });
 
-    const showToast = (msg: string) => {
-      setToastMsg(msg);
-      setTimeout(() => setToastMsg(''), 6000);
+    const pushNotif = (text: string, tab: TabKey) => {
+      setToastMsg({ text, tab });
+      setNotifications((prev) => [
+        {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          text,
+          time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+          tab,
+          read: false,
+        },
+        ...prev.slice(0, 19),
+      ]);
+      setTimeout(() => setToastMsg(null), 6000);
     };
 
     socket.on('ticket_created', (t: any) => {
       refreshTicketBadge();
       if (['IT_HELPDESK', 'SUPER_ADMIN'].includes(user.role)) {
-        showToast(`Ticket mới từ ${t.user?.fullName || 'Nhân viên'}: ${t.title}`);
+        pushNotif(`Ticket mới từ ${t.user?.fullName || 'Nhân viên'}: ${t.title}`, 'network');
       }
     });
 
@@ -90,21 +113,21 @@ export default function HomePage() {
       refreshTicketBadge();
       if (t.userId === user.id || ['IT_HELPDESK', 'SUPER_ADMIN'].includes(user.role)) {
         const assignee = t.assignedTo?.fullName ? ` (${t.assignedTo.fullName} phụ trách)` : '';
-        showToast(`Cập nhật Ticket "${t.title}": ${t.status}${assignee}`);
+        pushNotif(`Cập nhật Ticket "${t.title}": ${t.status}${assignee}`, 'network');
       }
     });
 
     socket.on('hr_request_created', (ev: any) => {
       refreshHrBadges(user);
       if (ev.kind === 'USER_CREATION' && ['HR', 'SUPER_ADMIN'].includes(user.role)) {
-        showToast(`Yêu cầu cấp user mới: ${ev.fullName}`);
+        pushNotif(`Yêu cầu cấp user mới: ${ev.fullName}`, 'staff');
       } else if (
         (ev.kind === 'LEAVE' || ev.kind === 'TIME_CORRECTION') &&
         ((user.role === 'LEADER' && ev.status === 'PENDING_LEADER' && ev.departmentId === user.departmentId) ||
           (['HR', 'SUPER_ADMIN'].includes(user.role) && ev.status === 'PENDING_HR'))
       ) {
         const label = ev.kind === 'LEAVE' ? 'Đơn xin nghỉ / gặp khách' : 'Yêu cầu sửa giờ công';
-        showToast(`${label} mới từ ${ev.fullName}`);
+        pushNotif(`${label} mới từ ${ev.fullName}`, 'leaves');
       }
     });
 
@@ -112,11 +135,11 @@ export default function HomePage() {
       refreshHrBadges(user);
       if (['HR', 'SUPER_ADMIN'].includes(user.role) && ev.status === 'PENDING_HR') {
         const label = ev.kind === 'LEAVE' ? 'Đơn nghỉ phép' : 'Yêu cầu sửa giờ';
-        showToast(`${label} của ${ev.fullName} đã qua Leader, chờ HR duyệt`);
+        pushNotif(`${label} của ${ev.fullName} đã qua Leader, chờ HR duyệt`, 'leaves');
       } else if (ev.userId === user.id || ev.requestedById === user.id) {
         const statusText =
           ev.status === 'APPROVED' ? 'ĐÃ ĐƯỢC DUYỆT' : ev.status === 'REJECTED' ? 'BỊ TỪ CHỐI' : 'ĐÃ CHUYỂN HR DUYỆT';
-        showToast(`Yêu cầu của bạn (${ev.fullName || 'Hồ sơ'}): ${statusText}`);
+        pushNotif(`Yêu cầu của bạn (${ev.fullName || 'Hồ sơ'}): ${statusText}`, ev.kind === 'USER_CREATION' ? 'staff' : 'leaves');
       }
     });
 
@@ -146,9 +169,7 @@ export default function HomePage() {
     apiFetch('/api/auth/me')
       .then((u) => {
         setUser(u);
-        if (u.role === 'FIELD_SALE') setActiveTab('sale');
-        else if (u.role === 'IT_HELPDESK') setActiveTab('network');
-        else if (u.role === 'HR') setActiveTab('payroll');
+        setActiveTab('dashboard');
       })
       .catch(() => localStorage.removeItem('lan_hr_token'))
       .finally(() => setLoading(false));
@@ -167,17 +188,21 @@ export default function HomePage() {
       <LoginView
         onSuccess={(u) => {
           setUser(u);
-          if (u.role === 'FIELD_SALE') setActiveTab('sale');
-          else if (u.role === 'IT_HELPDESK') setActiveTab('network');
-          else if (u.role === 'HR') setActiveTab('payroll');
-          else setActiveTab('chat');
+          setActiveTab('dashboard');
         }}
       />
     );
   }
 
   // Dynamic RBAC Navigation Tabs
+  const isBasicStaff = ['STAFF', 'FIELD_SALE'].includes(user.role);
   const navItems: { key: TabKey; label: string; icon: any; roles: string[] }[] = [
+    {
+      key: 'dashboard',
+      label: 'Tổng Quan',
+      icon: LayoutDashboard,
+      roles: ['SUPER_ADMIN', 'IT_HELPDESK', 'HR', 'LEADER', 'STAFF', 'FIELD_SALE'],
+    },
     {
       key: 'chat',
       label: 'Chat Nội Bộ',
@@ -204,7 +229,7 @@ export default function HomePage() {
     },
     {
       key: 'staff',
-      label: 'Nhân Sự & Thông Báo',
+      label: isBasicStaff ? 'Thông Báo & Hồ Sơ' : 'Nhân Sự & Thông Báo',
       icon: Users,
       roles: ['SUPER_ADMIN', 'HR', 'LEADER', 'STAFF', 'FIELD_SALE', 'IT_HELPDESK'],
     },
@@ -365,10 +390,73 @@ export default function HomePage() {
               {allowedNav.find((n) => n.key === activeTab)?.label}
             </h1>
           </div>
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex items-center gap-3 text-xs relative">
             <span className="hidden sm:inline-block px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-medium">
               {user.department?.name || 'Toàn công ty'}
             </span>
+
+            {/* Notification Bell with History */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setNotifOpen(!notifOpen);
+                  setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+                }}
+                className="relative p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 transition"
+                title="Lịch sử thông báo"
+              >
+                <Bell className="w-4 h-4" />
+                {notifications.some((n) => !n.read) && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+                    {notifications.filter((n) => !n.read).length}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <div className="absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-xl shadow-xl z-50 overflow-hidden">
+                  <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                    <span className="text-xs font-bold text-slate-800">Thông báo gần đây</span>
+                    <div className="flex items-center gap-2">
+                      {notifications.length > 0 && (
+                        <button
+                          onClick={() => setNotifications([])}
+                          className="text-[11px] text-slate-500 hover:text-red-600"
+                        >
+                          Xóa hết
+                        </button>
+                      )}
+                      <button onClick={() => setNotifOpen(false)} className="text-slate-400 hover:text-slate-600">
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                    {notifications.length === 0 ? (
+                      <div className="p-5 text-center text-xs text-slate-400">
+                        Chưa có thông báo mới trong phiên làm việc này
+                      </div>
+                    ) : (
+                      notifications.map((n) => (
+                        <button
+                          key={n.id}
+                          onClick={() => {
+                            setActiveTab(n.tab);
+                            setNotifOpen(false);
+                          }}
+                          className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 transition"
+                        >
+                          <div className="text-xs text-slate-800 font-medium">{n.text}</div>
+                          <div className="text-[10px] text-slate-400 mt-0.5">{n.time}</div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               onClick={logout}
               className="md:hidden text-slate-500 hover:text-red-600 font-semibold"
@@ -406,15 +494,16 @@ export default function HomePage() {
           {toastMsg && (
             <div
               onClick={() => {
-                setActiveTab('network');
-                setToastMsg('');
+                setActiveTab(toastMsg.tab);
+                setToastMsg(null);
               }}
               className="fixed top-4 right-4 z-50 cursor-pointer bg-slate-900 text-white border border-blue-500/40 px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5 text-xs font-semibold max-w-sm"
             >
               <Bell className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>{toastMsg}</span>
+              <span>{toastMsg.text}</span>
             </div>
           )}
+          {activeTab === 'dashboard' && <DashboardView currentUser={user} onNavigate={setActiveTab} />}
           {activeTab === 'chat' && <ChatView currentUser={user} />}
           {activeTab === 'leaves' && <LeaveAndRequestsView currentUser={user} />}
           {activeTab === 'payroll' && <PayrollAndAttendanceView currentUser={user} />}

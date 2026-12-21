@@ -43,7 +43,7 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
   const [newEmpExternal, setNewEmpExternal] = useState(true);
 
   const [expandedTicketId, setExpandedTicketId] = useState<string | null>(null);
-  const [replyText, setReplyText] = useState('');
+  const [replyMap, setReplyMap] = useState<Record<string, string>>({});
   const [hideResolved, setHideResolved] = useState(false);
   const [remoteTarget, setRemoteTarget] = useState<{ userId: string; name: string; ticketTitle?: string } | null>(null);
 
@@ -51,9 +51,13 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
   const canViewAssets = ['IT_HELPDESK', 'HR', 'SUPER_ADMIN'].includes(currentUser.role);
 
   const load = async () => {
-    apiFetch('/api/devices/tickets').then(setTickets).catch(() => {});
+    apiFetch('/api/devices/tickets')
+      .then(setTickets)
+      .catch((e: any) => setMsg(`Lỗi tải danh sách Ticket: ${e.message}`));
     if (canViewAssets) {
-      apiFetch('/api/devices/assets').then(setAssets).catch(() => {});
+      apiFetch('/api/devices/assets')
+        .then(setAssets)
+        .catch((e: any) => setMsg(`Lỗi tải tài sản: ${e.message}`));
     }
     if (isItOrAdmin) {
       apiFetch('/api/hr/directory').then(setAllUsers).catch(() => {});
@@ -71,7 +75,7 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
           setSettings(s);
           setHealth(h);
         })
-        .catch(() => {});
+        .catch((e: any) => setMsg(`Lỗi tải dữ liệu IT: ${e.message}`));
     }
   };
 
@@ -113,13 +117,14 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
 
   const sendTicketReply = async (e: React.FormEvent, ticketId: string) => {
     e.preventDefault();
-    if (!replyText.trim()) return;
+    const text = (replyMap[ticketId] || '').trim();
+    if (!text) return;
     try {
       await apiFetch(`/api/devices/tickets/${ticketId}/comments`, {
         method: 'POST',
-        body: JSON.stringify({ content: replyText.trim() }),
+        body: JSON.stringify({ content: text }),
       });
-      setReplyText('');
+      setReplyMap((prev) => ({ ...prev, [ticketId]: '' }));
       load();
     } catch (e: any) {
       setMsg(`Lỗi gửi phản hồi: ${e.message}`);
@@ -446,9 +451,14 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
                         </button>
                         <button
                           onClick={async () => {
-                            await apiFetch(`/api/devices/${d.id}/unbind`, { method: 'POST' });
-                            setMsg(`Đã gỡ gắn nhân viên khỏi máy ${d.hostname}`);
-                            load();
+                            if (!confirm(`Gỡ liên kết nhân viên khỏi máy ${d.hostname}?`)) return;
+                            try {
+                              await apiFetch(`/api/devices/${d.id}/unbind`, { method: 'POST' });
+                              setMsg(`Đã gỡ gắn nhân viên khỏi máy ${d.hostname}`);
+                              load();
+                            } catch (e: any) {
+                              setMsg(`Lỗi gỡ nhân viên: ${e.message}`);
+                            }
                           }}
                           className="px-2 py-1 rounded border border-slate-300 text-slate-600 hover:bg-red-50 hover:text-red-600 inline-flex items-center gap-1"
                           title="Gỡ liên kết nhân viên khỏi máy này"
@@ -500,7 +510,13 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
                 value={assetName}
                 onChange={(e) => setAssetName(e.target.value)}
                 placeholder="Tên thiết bị (VD: Dell Latitude 5430)"
-                className="px-3 py-2 rounded-lg border border-slate-300 text-xs md:col-span-2"
+                className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              />
+              <input
+                value={assetSerial}
+                onChange={(e) => setAssetSerial(e.target.value)}
+                placeholder="Số Serial (tùy chọn)"
+                className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
               />
               <select
                 value={assetCategory}
@@ -768,8 +784,13 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
                     </button>
                     <button
                       onClick={async () => {
-                        await apiFetch(`/api/devices/tickets/${t.id}/delete`, { method: 'POST' });
-                        load();
+                        if (!confirm(`Xóa Ticket "${t.title}"?`)) return;
+                        try {
+                          await apiFetch(`/api/devices/tickets/${t.id}/delete`, { method: 'POST' });
+                          load();
+                        } catch (e: any) {
+                          setMsg(`Lỗi xóa Ticket: ${e.message}`);
+                        }
                       }}
                       className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 font-semibold"
                       title="Xóa Ticket"
@@ -805,8 +826,10 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
                     <form onSubmit={(e) => sendTicketReply(e, t.id)} className="flex gap-2">
                       <input
                         type="text"
-                        value={replyText}
-                        onChange={(e) => setReplyText(e.target.value)}
+                        value={replyMap[t.id] || ''}
+                        onChange={(e) =>
+                          setReplyMap((prev) => ({ ...prev, [t.id]: e.target.value }))
+                        }
                         placeholder="Nhập nội dung trao đổi / phản hồi Ticket..."
                         className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
                       />

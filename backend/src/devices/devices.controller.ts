@@ -80,7 +80,7 @@ export class DevicesController {
     @Body() body: { content: string },
     @Req() req: any,
   ) {
-    const ticket = await this.devicesService.addTicketComment(id, req.user.id, body.content);
+    const ticket = await this.devicesService.addTicketComment(id, req.user, body.content);
     this.chatGateway.server.emit('ticket_updated', ticket);
     return ticket;
   }
@@ -110,6 +110,7 @@ export class DevicesController {
     return this.devicesService.createAsset(body);
   }
 
+  @Roles('SUPER_ADMIN', 'IT_HELPDESK', 'HR')
   @Get('settings')
   getSettings() {
     return this.devicesService.getSettings();

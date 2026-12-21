@@ -17,12 +17,18 @@ const ROLE_LABELS: Record<string, string> = {
 export default function StaffManagementView({ currentUser }: { currentUser: any }) {
   const [users, setUsers] = useState<any[]>([]);
   const [userFilter, setUserFilter] = useState<'ACTIVE' | 'LOCKED' | 'ALL'>('ACTIVE');
+  const [staffSearch, setStaffSearch] = useState('');
+  const [staffDeptFilter, setStaffDeptFilter] = useState('');
   const [depts, setDepts] = useState<any[]>([]);
   const [announcements, setAnnouncements] = useState<any[]>([]);
   const [userRequests, setUserRequests] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [hideProcessedReq, setHideProcessedReq] = useState(false);
   const [msg, setMsg] = useState('');
+
+  // Edit Employee Modal
+  const [editUser, setEditUser] = useState<any>(null);
+  const [editForm, setEditForm] = useState({ fullName: '', phone: '', role: 'STAFF', departmentId: '' });
 
   // Employee Documents Modal
   const [docUser, setDocUser] = useState<any>(null);
@@ -61,6 +67,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
 
   const isHrOrAdmin = ['HR', 'SUPER_ADMIN'].includes(currentUser.role);
   const isLeader = currentUser.role === 'LEADER';
+  const isBasicStaff = ['STAFF', 'FIELD_SALE'].includes(currentUser.role);
 
   const load = async (filterOverride?: 'ACTIVE' | 'LOCKED' | 'ALL') => {
     const f = filterOverride || userFilter;
@@ -164,6 +171,37 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
     const res = await apiFetch(`/api/hr/users/${id}/rehire`, { method: 'POST' });
     setMsg(res.message);
     load();
+  };
+
+  const openEditModal = (u: any) => {
+    setEditUser(u);
+    setEditForm({
+      fullName: u.fullName || '',
+      phone: u.phone || '',
+      role: u.role || 'STAFF',
+      departmentId: u.departmentId || u.department?.id || '',
+    });
+  };
+
+  const handleSaveEditUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editUser) return;
+    try {
+      await apiFetch(`/api/hr/users/${editUser.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          fullName: editForm.fullName.trim(),
+          phone: editForm.phone.trim() || null,
+          role: editForm.role,
+          departmentId: editForm.departmentId || null,
+        }),
+      });
+      setMsg(`Đã cập nhật thông tin của ${editForm.fullName}`);
+      setEditUser(null);
+      load();
+    } catch (err: any) {
+      setMsg(`Lỗi cập nhật: ${err.message}`);
+    }
   };
 
   const openDocsModal = async (u: any) => {
@@ -389,14 +427,45 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
 
       {/* Staff List */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900">
-              {isLeader ? 'Nhân Sự Nhóm Của Bạn' : 'Danh Sách Nhân Sự Toàn Công Ty'}
+              {isBasicStaff
+                ? 'Hồ Sơ Cá Nhân Của Bạn'
+                : isLeader
+                ? 'Nhân Sự Nhóm Của Bạn'
+                : 'Danh Sách Nhân Sự Toàn Công Ty'}
             </h3>
-            <p className="text-xs text-slate-500">{users.length} nhân sự đang hoạt động</p>
+            <p className="text-xs text-slate-500">
+              {isBasicStaff ? 'Thông tin tài khoản & kho hồ sơ cá nhân' : `${users.length} nhân sự`}
+            </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {!isBasicStaff && (
+              <>
+                <input
+                  type="text"
+                  value={staffSearch}
+                  onChange={(e) => setStaffSearch(e.target.value)}
+                  placeholder="Tìm tên, Mã NV, SĐT..."
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs w-44"
+                />
+                {isHrOrAdmin && (
+                  <select
+                    value={staffDeptFilter}
+                    onChange={(e) => setStaffDeptFilter(e.target.value)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                  >
+                    <option value="">Tất cả phòng ban</option>
+                    {depts.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </>
+            )}
             {isLeader && (
               <button
                 onClick={() => setShowRequestForm(!showRequestForm)}
@@ -537,7 +606,22 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 tabular-nums">
-              {users.map((u) => (
+              {users
+                .filter((u) => {
+                  if (staffDeptFilter && u.departmentId !== staffDeptFilter && u.department?.id !== staffDeptFilter) {
+                    return false;
+                  }
+                  if (staffSearch.trim()) {
+                    const q = staffSearch.trim().toLowerCase();
+                    return (
+                      String(u.fullName || '').toLowerCase().includes(q) ||
+                      String(u.employeeCode || '').toLowerCase().includes(q) ||
+                      String(u.phone || '').toLowerCase().includes(q)
+                    );
+                  }
+                  return true;
+                })
+                .map((u) => (
                 <tr key={u.id} className={`hover:bg-slate-50 ${!u.isActive ? 'bg-red-50/40' : ''}`}>
                   <td className="px-4 py-2.5 font-mono text-slate-500">{u.employeeCode}</td>
                   <td className="px-4 py-2.5 font-semibold text-slate-900">
@@ -612,7 +696,14 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
                     </button>
                   </td>
                   {isHrOrAdmin && (
-                    <td className="px-4 py-2.5 text-right">
+                    <td className="px-4 py-2.5 text-right space-x-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(u)}
+                        className="px-2 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 text-[11px] font-semibold"
+                      >
+                        Sửa
+                      </button>
                       {u.id !== currentUser.id && (
                         u.isActive ? (
                           <button
@@ -703,6 +794,90 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Edit Employee Modal */}
+      {editUser && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveEditUser}
+            className="bg-white rounded-xl max-w-md w-full p-5 space-y-3.5 shadow-xl border border-slate-200"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+              <h3 className="text-sm font-bold text-slate-900">
+                Cập Nhật Nhân Sự: {editUser.employeeCode}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditUser(null)}
+                className="p-1 rounded hover:bg-slate-100 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Họ và tên</label>
+              <input
+                required
+                value={editForm.fullName}
+                onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Số điện thoại</label>
+              <input
+                value={editForm.phone}
+                onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Vai trò</label>
+              <select
+                value={editForm.role}
+                onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
+              >
+                {Object.entries(ROLE_LABELS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Phòng ban / Nhóm</label>
+              <select
+                value={editForm.departmentId}
+                onChange={(e) => setEditForm({ ...editForm, departmentId: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
+              >
+                <option value="">-- Chưa phân nhóm --</option>
+                {depts.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditUser(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+              >
+                Lưu thay đổi
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

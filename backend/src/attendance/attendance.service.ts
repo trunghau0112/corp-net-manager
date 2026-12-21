@@ -208,7 +208,7 @@ export class AttendanceService {
     shiftStart.setHours(hh, mm, 0, 0);
 
     const diffMin = Math.floor((now.getTime() - shiftStart.getTime()) / 60000);
-    const lateMinutes = diffMin > (shift.graceMinutes || 10) ? diffMin : 0;
+    const lateMinutes = diffMin > (shift.graceMinutes ?? 10) ? diffMin : 0;
     const status = lateMinutes > 0 ? 'LATE' : 'PRESENT';
 
     const log = await this.prisma.attendanceLog.upsert({
@@ -301,14 +301,26 @@ export class AttendanceService {
         'Bạn chưa được Leader duyệt đơn "Xin đi gặp khách hàng" để kích hoạt Check-in 4G/5G.',
       );
     }
+    const clientName = String(dto.clientName || '').trim();
+    if (!clientName) {
+      throw new BadRequestException('Vui lòng nhập tên khách hàng / công ty');
+    }
+    const lat = Number(dto.latitude);
+    const lng = Number(dto.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      throw new BadRequestException('Tọa độ GPS không hợp lệ');
+    }
+    if (!dto.photoPath) {
+      throw new BadRequestException('Vui lòng chụp ảnh hiện trường có đóng dấu GPS');
+    }
 
     const visit = await this.prisma.saleVisitCheckin.create({
       data: {
         userId,
-        clientName: dto.clientName,
+        clientName,
         note: dto.note,
-        latitude: Number(dto.latitude),
-        longitude: Number(dto.longitude),
+        latitude: lat,
+        longitude: lng,
         addressText: dto.addressText,
         photoPath: dto.photoPath,
       },
@@ -336,8 +348,11 @@ export class AttendanceService {
       where.userId = currentUser.id;
     }
     if (date) {
-      const start = new Date(`${date}T00:00:00.000Z`);
-      const end = new Date(`${date}T23:59:59.999Z`);
+      const start = new Date(`${date}T00:00:00`);
+      const end = new Date(`${date}T23:59:59`);
+      if (Number.isNaN(start.getTime())) {
+        throw new BadRequestException('Định dạng ngày không hợp lệ (YYYY-MM-DD)');
+      }
       where.checkedInAt = { gte: start, lte: end };
     }
     return this.prisma.saleVisitCheckin.findMany({

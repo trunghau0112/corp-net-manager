@@ -37,7 +37,9 @@ export class HrService {
     filters?: { departmentId?: string; search?: string; activeOnly?: boolean | 'all' },
   ) {
     const where: any = {};
-    if (currentUser.role === 'LEADER') {
+    if (['STAFF', 'FIELD_SALE'].includes(currentUser.role)) {
+      where.id = currentUser.id;
+    } else if (currentUser.role === 'LEADER') {
       where.departmentId = currentUser.departmentId;
     } else if (filters?.departmentId) {
       where.departmentId = filters.departmentId;

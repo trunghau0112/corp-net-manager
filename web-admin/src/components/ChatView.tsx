@@ -49,22 +49,35 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
   const [workStatus, setWorkStatus] = useState(currentUser.workStatus || 'ONLINE');
   const [searchQ, setSearchQ] = useState('');
+  const [chatErr, setChatErr] = useState('');
   const socketRef = useRef<Socket | null>(null);
+  const activeRoomIdRef = useRef<string | null>(null);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadRooms = async () => {
-    const data = await apiFetch('/api/chat/rooms');
-    setRooms(data);
-    if (!activeRoom && data.length > 0) {
-      setActiveRoom(data[0]);
+    try {
+      const data = await apiFetch('/api/chat/rooms');
+      setRooms(data);
+      if (!activeRoomIdRef.current && data.length > 0) {
+        setActiveRoom(data[0]);
+      }
+    } catch (e: any) {
+      setChatErr(e.message || 'Không thể tải danh sách phòng chat');
     }
   };
 
   const loadMessages = async (roomId: string, q?: string) => {
-    const data = await apiFetch(`/api/chat/rooms/${roomId}/messages${q ? `?q=${encodeURIComponent(q)}` : ''}`);
-    setMessages(data);
-    setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
+    try {
+      const data = await apiFetch(`/api/chat/rooms/${roomId}/messages${q ? `?q=${encodeURIComponent(q)}` : ''}`);
+      if (activeRoomIdRef.current === roomId) {
+        setMessages(data);
+        setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
+      }
+    } catch (e: any) {
+      setChatErr(e.message || 'Không thể tải tin nhắn');
+    }
   };
 
   useEffect(() => {
@@ -77,12 +90,16 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
     socketRef.current = socket;
 
     socket.on('new_message', (msg: any) => {
-      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
+      if (msg.roomId === activeRoomIdRef.current) {
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+        setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
+      }
     });
 
     socket.on('message_updated', (updated: any) => {
-      setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      if (updated.roomId === activeRoomIdRef.current) {
+        setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      }
     });
 
     socket.on('user_status_changed', ({ userId, workStatus: ws }: { userId: string; workStatus: string }) => {
@@ -95,98 +112,143 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
   }, []);
 
   useEffect(() => {
+    activeRoomIdRef.current = activeRoom?.id || null;
+    setSearchQ('');
     if (activeRoom) {
       socketRef.current?.emit('join_room', { roomId: activeRoom.id });
-      loadMessages(activeRoom.id, searchQ);
+      loadMessages(activeRoom.id, '');
     }
   }, [activeRoom?.id]);
 
   const sendText = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!input.trim() || !activeRoom) return;
-    await apiFetch(`/api/chat/rooms/${activeRoom.id}/messages`, {
-      method: 'POST',
-      body: JSON.stringify({
-        content: input.trim(),
-        messageType: 'TEXT',
-        replyToId: replyTo?.id,
-      }),
-    });
-    setInput('');
-    setReplyTo(null);
+    setChatErr('');
+    try {
+      await apiFetch(`/api/chat/rooms/${activeRoom.id}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({
+          content: input.trim(),
+          messageType: 'TEXT',
+          replyToId: replyTo?.id,
+        }),
+      });
+      setInput('');
+      setReplyTo(null);
+    } catch (e: any) {
+      setChatErr(e.message || 'Gửi tin nhắn thất bại');
+    }
   };
 
   const sendSticker = async (stk: (typeof STICKERS)[number]) => {
     if (!activeRoom) return;
     setShowStickers(false);
-    await apiFetch(`/api/chat/rooms/${activeRoom.id}/messages`, {
-      method: 'POST',
-      body: JSON.stringify({
-        content: JSON.stringify(stk),
-        messageType: 'STICKER',
-      }),
-    });
+    setChatErr('');
+    try {
+      await apiFetch(`/api/chat/rooms/${activeRoom.id}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({
+          content: JSON.stringify(stk),
+          messageType: 'STICKER',
+        }),
+      });
+    } catch (e: any) {
+      setChatErr(e.message || 'Không thể gửi sticker');
+    }
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !activeRoom) return;
-    const fd = new FormData();
-    fd.append('file', file);
-    const uploaded = await apiFetch('/api/chat/upload', { method: 'POST', body: fd });
-    const isImage = file.type.startsWith('image/');
-    await apiFetch(`/api/chat/rooms/${activeRoom.id}/messages`, {
-      method: 'POST',
-      body: JSON.stringify({
-        content: isImage ? '[Hình ảnh]' : `[Tệp] ${uploaded.originalName}`,
-        messageType: isImage ? 'IMAGE' : 'FILE',
-        attachmentUrl: uploaded.url,
-        attachmentName: uploaded.originalName,
-      }),
-    });
-    e.target.value = '';
+    setChatErr('');
+    try {
+      if (file.size > 20 * 1024 * 1024) {
+        throw new Error('Tệp vượt quá giới hạn 20MB');
+      }
+      const fd = new FormData();
+      fd.append('file', file);
+      const uploaded = await apiFetch('/api/chat/upload', { method: 'POST', body: fd });
+      const isImage = file.type.startsWith('image/');
+      await apiFetch(`/api/chat/rooms/${activeRoom.id}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({
+          content: isImage ? '[Hình ảnh]' : `[Tệp] ${uploaded.originalName}`,
+          messageType: isImage ? 'IMAGE' : 'FILE',
+          attachmentUrl: uploaded.url,
+          attachmentName: uploaded.originalName,
+        }),
+      });
+    } catch (err: any) {
+      setChatErr(err.message || 'Tải tệp lên thất bại');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const handleRecall = async (msgId: string) => {
-    await apiFetch(`/api/chat/messages/${msgId}/recall`, { method: 'POST' });
+    try {
+      await apiFetch(`/api/chat/messages/${msgId}/recall`, { method: 'POST' });
+    } catch (e: any) {
+      setChatErr(e.message || 'Không thể thu hồi tin nhắn');
+    }
   };
 
   const handleReact = async (msgId: string, emoji: string) => {
-    await apiFetch(`/api/chat/messages/${msgId}/react`, {
-      method: 'POST',
-      body: JSON.stringify({ emoji }),
-    });
+    try {
+      await apiFetch(`/api/chat/messages/${msgId}/react`, {
+        method: 'POST',
+        body: JSON.stringify({ emoji }),
+      });
+    } catch (e: any) {
+      setChatErr(e.message || 'Không thể thả cảm xúc');
+    }
   };
 
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!groupName.trim()) return;
-    const room = await apiFetch('/api/chat/rooms/group', {
-      method: 'POST',
-      body: JSON.stringify({ name: groupName.trim(), memberIds: selectedMembers }),
-    });
-    setShowNewGroup(false);
-    setGroupName('');
-    setSelectedMembers([]);
-    await loadRooms();
-    setActiveRoom(room);
+    setChatErr('');
+    try {
+      const room = await apiFetch('/api/chat/rooms/group', {
+        method: 'POST',
+        body: JSON.stringify({ name: groupName.trim(), memberIds: selectedMembers }),
+      });
+      setShowNewGroup(false);
+      setGroupName('');
+      setSelectedMembers([]);
+      await loadRooms();
+      setActiveRoom(room);
+    } catch (e: any) {
+      setChatErr(e.message || 'Không thể tạo nhóm chat');
+    }
   };
 
   const startDirectChat = async (targetUserId: string) => {
-    const room = await apiFetch('/api/chat/rooms/direct', {
-      method: 'POST',
-      body: JSON.stringify({ targetUserId }),
-    });
-    await loadRooms();
-    setActiveRoom(room);
+    setChatErr('');
+    try {
+      const room = await apiFetch('/api/chat/rooms/direct', {
+        method: 'POST',
+        body: JSON.stringify({ targetUserId }),
+      });
+      await loadRooms();
+      setActiveRoom(room);
+    } catch (e: any) {
+      setChatErr(e.message || 'Không thể mở trò chuyện riêng');
+    }
   };
 
   const changeStatus = async (status: string) => {
+    const prev = workStatus;
     setWorkStatus(status);
-    await apiFetch('/api/chat/status', {
-      method: 'POST',
-      body: JSON.stringify({ workStatus: status }),
-    });
+    try {
+      await apiFetch('/api/chat/status', {
+        method: 'POST',
+        body: JSON.stringify({ workStatus: status }),
+      });
+    } catch (e: any) {
+      setWorkStatus(prev);
+      setChatErr(e.message || 'Không thể đổi trạng thái');
+    }
   };
 
   const getRoomTitle = (room: any) => {
@@ -303,8 +365,12 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
                     type="text"
                     value={searchQ}
                     onChange={(e) => {
-                      setSearchQ(e.target.value);
-                      loadMessages(activeRoom.id, e.target.value);
+                      const val = e.target.value;
+                      setSearchQ(val);
+                      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+                      searchTimerRef.current = setTimeout(() => {
+                        loadMessages(activeRoom.id, val);
+                      }, 300);
                     }}
                     placeholder="Tìm tin nhắn..."
                     className="pl-8 pr-3 py-1 text-xs border border-slate-200 rounded-lg bg-slate-50 w-44"
@@ -313,12 +379,24 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
               </div>
             </div>
 
+            {chatErr && (
+              <div className="mx-4 mt-2 p-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center justify-between">
+                <span>{chatErr}</span>
+                <button onClick={() => setChatErr('')} className="font-semibold hover:underline">Đóng</button>
+              </div>
+            )}
+
             <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/50">
               {messages.map((m) => {
                 const isMe = m.senderId === currentUser.id;
-                const reactions: Record<string, string[]> = m.reactionsJson
-                  ? JSON.parse(m.reactionsJson)
-                  : {};
+                let reactions: Record<string, string[]> = {};
+                if (m.reactionsJson) {
+                  try {
+                    reactions = JSON.parse(m.reactionsJson);
+                  } catch {
+                    reactions = {};
+                  }
+                }
                 let stickerObj: any = null;
                 if (m.messageType === 'STICKER' && !m.isRecalled) {
                   try {

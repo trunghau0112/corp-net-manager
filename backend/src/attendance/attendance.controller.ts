@@ -87,9 +87,16 @@ export class AttendanceController {
           cb(null, `${unique}${path.extname(file.originalname || '.jpg')}`);
         },
       }),
+      limits: { fileSize: 10 * 1024 * 1024 },
+      fileFilter: (_req, file, cb) => {
+        if (!file.mimetype.startsWith('image/')) {
+          return cb(new Error('Chỉ chấp nhận tệp hình ảnh'), false);
+        }
+        cb(null, true);
+      },
     }),
   )
-  recordSaleVisit(
+  async recordSaleVisit(
     @UploadedFile() file: Express.Multer.File,
     @Body()
     body: {
@@ -102,10 +109,17 @@ export class AttendanceController {
     @Req() req: any,
   ) {
     const photoPath = file ? `/uploads/sale-visits/${file.filename}` : '';
-    return this.attendanceService.recordSaleVisit(req.user.id, {
-      ...body,
-      photoPath,
-    });
+    try {
+      return await this.attendanceService.recordSaleVisit(req.user.id, {
+        ...body,
+        photoPath,
+      });
+    } catch (err) {
+      if (file?.path && fs.existsSync(file.path)) {
+        fs.unlinkSync(file.path);
+      }
+      throw err;
+    }
   }
 
   @Get('sale-visits')
@@ -115,6 +129,11 @@ export class AttendanceController {
 
   @Get('reverse-geocode')
   async reverseGeocode(@Query('lat') lat: string, @Query('lon') lon: string) {
+    const nLat = Number(lat);
+    const nLon = Number(lon);
+    if (!lat || !lon || !Number.isFinite(nLat) || !Number.isFinite(nLon)) {
+      return { address: '' };
+    }
     try {
       const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&accept-language=vi`;
       const res = await fetch(url, {

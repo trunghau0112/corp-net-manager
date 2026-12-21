@@ -1,4 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import * as dgram from 'dgram';
 import * as os from 'os';
 import { PrismaService } from '../prisma/prisma.service';
@@ -15,10 +21,14 @@ export class DevicesService {
   }
 
   async toggleDeviceLock(id: string, isLocked: boolean) {
+    const dev = await this.prisma.device.findUnique({ where: { id } });
+    if (!dev) throw new NotFoundException('Không tìm thấy thiết bị');
     return this.prisma.device.update({ where: { id }, data: { isLocked } });
   }
 
   async unbindDevice(id: string) {
+    const dev = await this.prisma.device.findUnique({ where: { id } });
+    if (!dev) throw new NotFoundException('Không tìm thấy thiết bị');
     return this.prisma.device.update({ where: { id }, data: { userId: null } });
   }
 
@@ -31,7 +41,10 @@ export class DevicesService {
 
   async reviewDeviceChange(id: string, reviewerId: string, approve: boolean) {
     const req = await this.prisma.deviceChangeRequest.findUnique({ where: { id } });
-    if (!req) throw new NotFoundException();
+    if (!req) throw new NotFoundException('Không tìm thấy yêu cầu đổi thiết bị');
+    if (req.status !== 'PENDING') {
+      throw new BadRequestException('Yêu cầu này đã được xử lý trước đó');
+    }
 
     if (approve) {
       await this.prisma.device.upsert({
@@ -62,7 +75,12 @@ export class DevicesService {
     const device = await this.prisma.device.findUnique({ where: { id: deviceId } });
     if (!device) throw new NotFoundException('Không tìm thấy thiết bị');
 
-    const macs: string[] = JSON.parse(device.macAddresses || '[]');
+    let macs: string[] = [];
+    try {
+      macs = JSON.parse(device.macAddresses || '[]');
+    } catch {
+      macs = [];
+    }
     if (!macs.length) {
       return { success: false, message: 'Thiết bị chưa có địa chỉ MAC' };
     }
@@ -137,6 +155,8 @@ export class DevicesService {
   }
 
   async claimTicket(id: string, itUserId: string) {
+    const existing = await this.prisma.itTicket.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Không tìm thấy Ticket');
     return this.prisma.itTicket.update({
       where: { id },
       data: { assignedToId: itUserId, status: 'IN_PROGRESS' },
@@ -151,9 +171,19 @@ export class DevicesService {
     });
   }
 
-  async addTicketComment(ticketId: string, userId: string, content: string) {
+  async addTicketComment(ticketId: string, currentUser: any, content: string) {
+    const trimmed = String(content || '').trim();
+    if (!trimmed) throw new BadRequestException('Nội dung phản hồi không được để trống');
+    const ticket = await this.prisma.itTicket.findUnique({ where: { id: ticketId } });
+    if (!ticket) throw new NotFoundException('Không tìm thấy Ticket');
+    if (
+      ticket.userId !== currentUser.id &&
+      !['IT_HELPDESK', 'SUPER_ADMIN'].includes(currentUser.role)
+    ) {
+      throw new ForbiddenException('Bạn không có quyền bình luận trên Ticket này');
+    }
     await this.prisma.itTicketComment.create({
-      data: { ticketId, userId, content },
+      data: { ticketId, userId: currentUser.id, content: trimmed },
     });
     return this.prisma.itTicket.findUnique({
       where: { id: ticketId },
@@ -169,6 +199,8 @@ export class DevicesService {
   }
 
   async updateTicketStatus(id: string, status: string, assignedToId?: string) {
+    const existing = await this.prisma.itTicket.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Không tìm thấy Ticket');
     return this.prisma.itTicket.update({
       where: { id },
       data: {
@@ -194,10 +226,12 @@ export class DevicesService {
       ticket.userId !== currentUser.id &&
       !['IT_HELPDESK', 'SUPER_ADMIN'].includes(currentUser.role)
     ) {
-      throw new NotFoundException('Không có quyền xóa Ticket này');
+      throw new ForbiddenException('Không có quyền xóa Ticket này');
     }
-    await this.prisma.itTicketComment.deleteMany({ where: { ticketId: id } });
-    await this.prisma.itTicket.delete({ where: { id } });
+    await this.prisma.$transaction([
+      this.prisma.itTicketComment.deleteMany({ where: { ticketId: id } }),
+      this.prisma.itTicket.delete({ where: { id } }),
+    ]);
     return { success: true };
   }
 
@@ -209,9 +243,19 @@ export class DevicesService {
   }
 
   async createAsset(dto: { code: string; name: string; category: string; serialNumber?: string; assignedToId?: string }) {
+    const code = String(dto.code || '').trim();
+    const name = String(dto.name || '').trim();
+    const category = String(dto.category || 'LAPTOP').trim();
+    if (!code || !name) throw new BadRequestException('Vui lòng nhập Mã tài sản và Tên tài sản');
+    const dup = await this.prisma.asset.findUnique({ where: { code } });
+    if (dup) throw new ConflictException(`Mã tài sản "${code}" đã tồn tại`);
     return this.prisma.asset.create({
       data: {
-        ...dto,
+        code,
+        name,
+        category,
+        serialNumber: dto.serialNumber?.trim() || null,
+        assignedToId: dto.assignedToId || null,
         assignedAt: dto.assignedToId ? new Date() : null,
         status: dto.assignedToId ? 'IN_USE' : 'AVAILABLE',
       },
