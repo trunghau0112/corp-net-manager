@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
-import { Monitor, Power, Lock, Unlock, KeyRound, Wrench, Server, Check, X, MessageSquare, UserCheck, ScreenShare } from 'lucide-react';
+import { Monitor, Power, Lock, Unlock, KeyRound, Wrench, Server, Check, X, MessageSquare, UserCheck, ScreenShare, Laptop } from 'lucide-react';
 import { apiFetch, getApiBase } from '@/lib/api';
 import RemoteViewerModal from '@/components/RemoteViewerModal';
 
@@ -18,9 +18,18 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
   const [resetReqs, setResetReqs] = useState<any[]>([]);
   const [deviceReqs, setDeviceReqs] = useState<any[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
+  const [assets, setAssets] = useState<any[]>([]);
+  const [allUsers, setAllUsers] = useState<any[]>([]);
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [health, setHealth] = useState<any>(null);
   const [msg, setMsg] = useState('');
+
+  // Asset creation form
+  const [assetCode, setAssetCode] = useState('');
+  const [assetName, setAssetName] = useState('');
+  const [assetCategory, setAssetCategory] = useState('LAPTOP');
+  const [assetSerial, setAssetSerial] = useState('');
+  const [assetUserId, setAssetUserId] = useState('');
 
   // New IT Ticket form (Structured Categories)
   const [ticketCategory, setTicketCategory] = useState<'HARDWARE_NETWORK' | 'CREATE_USER' | 'DEVICE_REQUEST' | 'SOFTWARE_ACCESS'>('HARDWARE_NETWORK');
@@ -39,23 +48,30 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
   const [remoteTarget, setRemoteTarget] = useState<{ userId: string; name: string; ticketTitle?: string } | null>(null);
 
   const isItOrAdmin = ['IT_HELPDESK', 'SUPER_ADMIN'].includes(currentUser.role);
+  const canViewAssets = ['IT_HELPDESK', 'HR', 'SUPER_ADMIN'].includes(currentUser.role);
 
   const load = async () => {
-    apiFetch('/api/devices/tickets').then(setTickets).catch(() => { });
+    apiFetch('/api/devices/tickets').then(setTickets).catch(() => {});
+    if (canViewAssets) {
+      apiFetch('/api/devices/assets').then(setAssets).catch(() => {});
+    }
     if (isItOrAdmin) {
+      apiFetch('/api/hr/directory').then(setAllUsers).catch(() => {});
       Promise.all([
         apiFetch('/api/devices'),
         apiFetch('/api/auth/reset-requests'),
         apiFetch('/api/devices/change-requests'),
         apiFetch('/api/devices/settings'),
         apiFetch('/api/devices/server-health'),
-      ]).then(([d, r, dc, s, h]) => {
-        setDevices(d);
-        setResetReqs(r);
-        setDeviceReqs(dc);
-        setSettings(s);
-        setHealth(h);
-      });
+      ])
+        .then(([d, r, dc, s, h]) => {
+          setDevices(d);
+          setResetReqs(r);
+          setDeviceReqs(dc);
+          setSettings(s);
+          setHealth(h);
+        })
+        .catch(() => {});
     }
   };
 
@@ -194,6 +210,30 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
       load();
     } catch (e: any) {
       setMsg(`Lỗi gửi Ticket: ${e.message}`);
+    }
+  };
+
+  const handleCreateAsset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/devices/assets', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: assetCode.trim(),
+          name: assetName.trim(),
+          category: assetCategory,
+          serialNumber: assetSerial.trim() || undefined,
+          assignedToId: assetUserId || undefined,
+        }),
+      });
+      setAssetCode('');
+      setAssetName('');
+      setAssetSerial('');
+      setAssetUserId('');
+      setMsg('Đã thêm & bàn giao tài sản thành công!');
+      load();
+    } catch (e: any) {
+      setMsg(`Lỗi tạo tài sản: ${e.message}`);
     }
   };
 
@@ -435,6 +475,94 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Company Assets (IT / HR / Admin) */}
+      {canViewAssets && (
+        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-xs">
+          <div className="flex items-center gap-2">
+            <Laptop className="w-4 h-4 text-slate-700" />
+            <h3 className="text-sm font-bold text-slate-900">Quản Lý Tài Sản & Thiết Bị Bàn Giao</h3>
+          </div>
+          {isItOrAdmin && (
+            <form onSubmit={handleCreateAsset} className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
+              <input
+                required
+                value={assetCode}
+                onChange={(e) => setAssetCode(e.target.value)}
+                placeholder="Mã TS (VD: TS-001)"
+                className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              />
+              <input
+                required
+                value={assetName}
+                onChange={(e) => setAssetName(e.target.value)}
+                placeholder="Tên thiết bị (VD: Dell Latitude 5430)"
+                className="px-3 py-2 rounded-lg border border-slate-300 text-xs md:col-span-2"
+              />
+              <select
+                value={assetCategory}
+                onChange={(e) => setAssetCategory(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              >
+                <option value="LAPTOP">Laptop</option>
+                <option value="PC">PC Bàn</option>
+                <option value="MONITOR">Màn hình</option>
+                <option value="PHONE">Điện thoại</option>
+                <option value="OTHER">Khác</option>
+              </select>
+              <select
+                value={assetUserId}
+                onChange={(e) => setAssetUserId(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              >
+                <option value="">-- Chưa bàn giao --</option>
+                {allUsers.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.employeeCode} - {u.fullName}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                className="px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+              >
+                Thêm tài sản
+              </button>
+            </form>
+          )}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+                <tr>
+                  <th className="px-4 py-2">Mã TS</th>
+                  <th className="px-4 py-2">Thiết bị</th>
+                  <th className="px-4 py-2">Loại</th>
+                  <th className="px-4 py-2">Người giữ</th>
+                  <th className="px-4 py-2">Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {assets.map((a) => (
+                  <tr key={a.id}>
+                    <td className="px-4 py-2 font-mono">{a.code}</td>
+                    <td className="px-4 py-2 font-semibold text-slate-900">{a.name}</td>
+                    <td className="px-4 py-2">{a.category}</td>
+                    <td className="px-4 py-2">{a.assignedTo ? `${a.assignedTo.fullName} (${a.assignedTo.employeeCode})` : 'Trong kho'}</td>
+                    <td className="px-4 py-2 font-semibold">{a.status}</td>
+                  </tr>
+                ))}
+                {assets.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-4 text-center text-slate-400">
+                      Chưa có tài sản nào được ghi nhận.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

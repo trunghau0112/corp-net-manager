@@ -71,6 +71,28 @@ export default function PayrollAndAttendanceView({ currentUser }: { currentUser:
     }
   };
 
+  const handleCheckout = async () => {
+    try {
+      setErr('');
+      const res = await apiFetch('/api/attendance/checkout', { method: 'POST' });
+      const outStr = new Date(res.checkOutAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      setMsg(`Đã Check-out thành công lúc ${outStr}!`);
+      load();
+    } catch (e: any) {
+      setErr(e.message || 'Không thể Check-out');
+    }
+  };
+
+  const handleConfirmAutoCheckout = async (logId: string) => {
+    try {
+      await apiFetch(`/api/attendance/logs/${logId}/confirm`, { method: 'POST' });
+      setMsg('Đã xác nhận giờ Checkout!');
+      load();
+    } catch (e: any) {
+      setErr(e.message);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
@@ -99,24 +121,32 @@ export default function PayrollAndAttendanceView({ currentUser }: { currentUser:
           </select>
         </div>
 
-        {isHrOrAdmin && (
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleLock}
-              className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              Chốt công tháng
-            </button>
-            <button
-              onClick={handleExport}
-              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Xuất Excel tính lương
-            </button>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleCheckout}
+            className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
+          >
+            Check-out Ra Về
+          </button>
+          {isHrOrAdmin && (
+            <>
+              <button
+                onClick={handleLock}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                Chốt công tháng
+              </button>
+              <button
+                onClick={handleExport}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Xuất Excel tính lương
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {err && (
@@ -214,6 +244,14 @@ export default function PayrollAndAttendanceView({ currentUser }: { currentUser:
                     >
                       {l.status === 'LATE' ? `Muộn ${l.lateMinutes}p` : 'Đúng giờ'}
                     </span>
+                    {l.needsConfirmation && l.userId === currentUser.id && (
+                      <button
+                        onClick={() => handleConfirmAutoCheckout(l.id)}
+                        className="ml-2 px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-semibold"
+                      >
+                        Xác nhận giờ ra
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

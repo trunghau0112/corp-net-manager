@@ -1,26 +1,135 @@
 <!DOCTYPE html>
 <html lang="vi">
+
 <head>
   <meta charset="UTF-8" />
   <title>LAN-HR Desktop Agent</title>
   <style>
-    body { margin: 0; font-family: 'Segoe UI', sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
-    .card { width: 410px; background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 26px; box-shadow: 0 20px 40px rgba(0,0,0,0.4); }
-    h1 { margin: 0 0 6px; font-size: 20px; }
-    p { margin: 0 0 16px; font-size: 13px; color: #94a3b8; }
-    label { display: block; font-size: 12px; font-weight: 600; color: #cbd5e1; margin-bottom: 6px; }
-    input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; margin-bottom: 14px; font-size: 14px; }
-    button { width: 100%; padding: 11px; border-radius: 8px; border: none; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; font-size: 14px; }
-    button:hover { background: #1d4ed8; }
-    .meta { margin-top: 14px; padding: 10px; background: #0f172a; border-radius: 8px; font-family: monospace; font-size: 11px; color: #94a3b8; white-space: pre-wrap; }
-    .err { color: #f87171; font-size: 12px; margin-bottom: 10px; }
-    .qr-box { text-align: center; display: none; }
-    .qr-box img { border-radius: 10px; background: #fff; padding: 8px; margin: 12px 0; }
-    .token-box { font-family: monospace; font-size: 11px; word-break: break-all; background: #0f172a; padding: 8px; border-radius: 6px; color: #60a5fa; }
-    .remote-banner { display: none; margin-top: 14px; padding: 12px; border-radius: 10px; background: #7f1d1d; border: 1px solid #ef4444; text-align: center; }
-    .remote-banner button { margin-top: 8px; background: #ef4444; font-size: 12px; padding: 8px; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+    }
+
+    .card {
+      width: 410px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 26px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 20px;
+    }
+
+    p {
+      margin: 0 0 16px;
+      font-size: 13px;
+      color: #94a3b8;
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #cbd5e1;
+      margin-bottom: 6px;
+    }
+
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      margin-bottom: 14px;
+      font-size: 14px;
+    }
+
+    button {
+      width: 100%;
+      padding: 11px;
+      border-radius: 8px;
+      border: none;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    button:hover {
+      background: #1d4ed8;
+    }
+
+    .meta {
+      margin-top: 14px;
+      padding: 10px;
+      background: #0f172a;
+      border-radius: 8px;
+      font-family: monospace;
+      font-size: 11px;
+      color: #94a3b8;
+      white-space: pre-wrap;
+    }
+
+    .err {
+      color: #f87171;
+      font-size: 12px;
+      margin-bottom: 10px;
+    }
+
+    .qr-box {
+      text-align: center;
+      display: none;
+    }
+
+    .qr-box img {
+      border-radius: 10px;
+      background: #fff;
+      padding: 8px;
+      margin: 12px 0;
+    }
+
+    .token-box {
+      font-family: monospace;
+      font-size: 11px;
+      word-break: break-all;
+      background: #0f172a;
+      padding: 8px;
+      border-radius: 6px;
+      color: #60a5fa;
+    }
+
+    .remote-banner {
+      display: none;
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #7f1d1d;
+      border: 1px solid #ef4444;
+      text-align: center;
+    }
+
+    .remote-banner button {
+      margin-top: 8px;
+      background: #ef4444;
+      font-size: 12px;
+      padding: 8px;
+    }
   </style>
 </head>
+
 <body>
   <div class="card">
     <div id="loginView">
@@ -28,8 +137,10 @@
       <p>Đăng nhập tài khoản nội bộ để Check-in ca làm việc</p>
 
       <div style="display: flex; gap: 6px; margin-bottom: 14px;">
-        <button id="tabPwBtn" type="button" style="flex: 1; padding: 8px; font-size: 12px; background: #2563eb;">Mật khẩu</button>
-        <button id="tabQrBtn" type="button" style="flex: 1; padding: 8px; font-size: 12px; background: #334155;">Quét QR Đăng Nhập</button>
+        <button id="tabPwBtn" type="button" style="flex: 1; padding: 8px; font-size: 12px; background: #2563eb;">Mật
+          khẩu</button>
+        <button id="tabQrBtn" type="button" style="flex: 1; padding: 8px; font-size: 12px; background: #334155;">Quét QR
+          Đăng Nhập</button>
       </div>
 
       <div id="pwPane">
@@ -43,16 +154,22 @@
 
       <div id="qrLoginPane" style="display: none; text-align: center;">
         <p style="margin-bottom: 8px;">Mở App trên điện thoại (Wifi LAN công ty) để quét QR hoặc nhập mã 6 số:</p>
-        <img id="qrLoginImg" style="border-radius: 10px; background: #fff; padding: 6px; width: 190px; height: 190px;" />
-        <div id="qrShortCode" style="margin-top: 10px; font-family: monospace; font-size: 26px; font-weight: 800; letter-spacing: 6px; color: #93c5fd;">------</div>
+        <img id="qrLoginImg"
+          style="border-radius: 10px; background: #fff; padding: 6px; width: 190px; height: 190px;" />
+        <div id="qrShortCode"
+          style="margin-top: 10px; font-family: monospace; font-size: 26px; font-weight: 800; letter-spacing: 6px; color: #93c5fd;">
+          ------</div>
         <div style="margin-top: 8px; background: #0f172a; border-radius: 999px; height: 6px; overflow: hidden;">
-          <div id="qrProgressBar" style="height: 100%; width: 100%; background: #3b82f6; transition: width 1s linear;"></div>
+          <div id="qrProgressBar" style="height: 100%; width: 100%; background: #3b82f6; transition: width 1s linear;">
+          </div>
         </div>
-        <div id="qrCountdownText" style="margin-top: 6px; font-size: 11px; color: #94a3b8; font-family: monospace;">Tự động làm mới sau: 60s</div>
+        <div id="qrCountdownText" style="margin-top: 6px; font-size: 11px; color: #94a3b8; font-family: monospace;">Tự
+          động làm mới sau: 60s</div>
         <div id="qrLoginCode" class="token-box" style="margin-top: 6px; font-size: 10px;">Đang tạo mã QR...</div>
       </div>
 
-      <button id="openForgotBtn" type="button" style="margin-top: 8px; background: transparent; border: 1px solid #475569; color: #93c5fd; font-size: 12px; padding: 8px;">
+      <button id="openForgotBtn" type="button"
+        style="margin-top: 8px; background: transparent; border: 1px solid #475569; color: #93c5fd; font-size: 12px; padding: 8px;">
         Quên mật khẩu? Nhắn IT cấp lại
       </button>
       <div id="hwMeta" class="meta">Đang đọc thông số phần cứng...</div>
@@ -74,7 +191,9 @@
       <h1 id="statusTitle">✅ Đã Check-in Thành Công!</h1>
       <p id="statusSub">Bạn đã được ghi nhận có mặt tại văn phòng qua máy tính LAN.</p>
       <div id="checkinInfo" class="token-box" style="margin-bottom: 14px; color: #34d399;"></div>
-      <button id="enterAppBtn" style="margin-top: 8px; background: #10b981;">Mở Workspace (Chat / Đơn từ / IT Ticket)</button>
+      <button id="enterAppBtn" style="margin-top: 8px; background: #10b981;">Mở Workspace (Chat / Đơn từ / IT
+        Ticket)</button>
+      <button id="checkoutBtn" style="margin-top: 8px; background: #d97706;">Check-out Ra Về</button>
       <button id="showQrBtn" style="margin-top: 8px; background: #334155;">Hiện mã QR (Nếu cần quét điện thoại)</button>
       <div id="qrSection" style="display: none; margin-top: 12px;">
         <img id="qrImg" alt="QR Check-in" />
@@ -150,47 +269,42 @@
         activeRemoteSession = data;
         document.getElementById('remoteBanner').style.display = 'block';
 
-        try {
-          const sourceId = await window.lanHrAgent.getDesktopSource();
-          if (!sourceId) throw new Error('Không tìm thấy màn hình để chia sẻ');
-          localStream = await navigator.mediaDevices.getUserMedia({
-            audio: false,
-            video: {
-              mandatory: {
-                chromeMediaSource: 'desktop',
-                chromeMediaSourceId: sourceId,
-                maxWidth: 1920,
-                maxHeight: 1080,
-                maxFrameRate: 20,
-              },
+        const sourceId = await window.lanHrAgent.getDesktopSource();
+        localStream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            mandatory: {
+              chromeMediaSource: 'desktop',
+              chromeMediaSourceId: sourceId,
+              maxWidth: 1920,
+              maxHeight: 1080,
+              maxFrameRate: 20,
             },
-          });
+          },
+        });
 
-          peerConn = new RTCPeerConnection({ iceServers: [] });
-          localStream.getTracks().forEach((track) => peerConn.addTrack(track, localStream));
+        peerConn = new RTCPeerConnection({ iceServers: [] });
+        localStream.getTracks().forEach((track) => peerConn.addTrack(track, localStream));
 
-          peerConn.onicecandidate = (e) => {
-            if (e.candidate) {
-              socket.emit('remote_signal', {
-                toUserId: data.itUserId,
-                toAgent: false,
-                sessionId: data.sessionId,
-                signal: { type: 'ice', candidate: e.candidate },
-              });
-            }
-          };
+        peerConn.onicecandidate = (e) => {
+          if (e.candidate) {
+            socket.emit('remote_signal', {
+              toUserId: data.itUserId,
+              toAgent: false,
+              sessionId: data.sessionId,
+              signal: { type: 'ice', candidate: e.candidate },
+            });
+          }
+        };
 
-          const offer = await peerConn.createOffer();
-          await peerConn.setLocalDescription(offer);
-          socket.emit('remote_signal', {
-            toUserId: data.itUserId,
-            toAgent: false,
-            sessionId: data.sessionId,
-            signal: { type: 'offer', sdp: offer },
-          });
-        } catch (capErr) {
-          stopRemoteSession(true);
-        }
+        const offer = await peerConn.createOffer();
+        await peerConn.setLocalDescription(offer);
+        socket.emit('remote_signal', {
+          toUserId: data.itUserId,
+          toAgent: false,
+          sessionId: data.sessionId,
+          signal: { type: 'offer', sdp: offer },
+        });
       });
 
       socket.on('remote_signal', async ({ signal }) => {
@@ -277,6 +391,21 @@
 
     document.getElementById('showQrBtn').onclick = () => requestQr().catch((e) => alert(e.message));
     document.getElementById('enterAppBtn').onclick = () => window.lanHrAgent.openWorkspace(jwtToken);
+    document.getElementById('checkoutBtn').onclick = async () => {
+      try {
+        const res = await fetch(`${config.serverApi}/api/attendance/checkout`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${jwtToken}` },
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Lỗi Check-out');
+        const outTime = new Date(data.checkOutAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+        document.getElementById('statusTitle').innerText = 'Đã Check-out Ra Về';
+        document.getElementById('statusSub').innerText = `Ghi nhận giờ ra lúc ${outTime}. Hẹn gặp lại!`;
+      } catch (e) {
+        alert(e.message);
+      }
+    };
     document.getElementById('stopRemoteBtn').onclick = () => stopRemoteSession(true);
 
     document.getElementById('openForgotBtn').onclick = () => {
@@ -345,7 +474,7 @@
             if (pd.approved) {
               completeQrLogin(pd.token, pd.user);
             }
-          } catch {}
+          } catch { }
         }, 1500);
       } catch (e) {
         document.getElementById('qrLoginCode').innerText = e.message;
@@ -408,4 +537,5 @@
     };
   </script>
 </body>
+
 </html>
