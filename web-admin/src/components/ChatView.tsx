@@ -210,7 +210,10 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
 
   const handleRecall = async (msgId: string) => {
     try {
-      await apiFetch(`/api/chat/messages/${msgId}/recall`, { method: 'POST' });
+      const updated = await apiFetch(`/api/chat/messages/${msgId}/recall`, { method: 'POST' });
+      if (updated?.id) {
+        setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      }
     } catch (e: any) {
       setChatErr(e.message || 'Không thể thu hồi tin nhắn');
     }
@@ -218,10 +221,13 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
 
   const handleReact = async (msgId: string, emoji: string) => {
     try {
-      await apiFetch(`/api/chat/messages/${msgId}/react`, {
+      const updated = await apiFetch(`/api/chat/messages/${msgId}/react`, {
         method: 'POST',
         body: JSON.stringify({ emoji }),
       });
+      if (updated?.id) {
+        setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      }
     } catch (e: any) {
       setChatErr(e.message || 'Không thể thả cảm xúc');
     }
