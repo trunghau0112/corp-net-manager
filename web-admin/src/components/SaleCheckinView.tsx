@@ -9,6 +9,7 @@ export default function SaleCheckinView({ currentUser }: { currentUser: any }) {
   const [clientName, setClientName] = useState('');
   const [note, setNote] = useState('');
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [addressText, setAddressText] = useState('');
   const [watermarkedBlob, setWatermarkedBlob] = useState<Blob | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [msg, setMsg] = useState('');
@@ -37,10 +38,23 @@ export default function SaleCheckinView({ currentUser }: { currentUser: any }) {
 
   useEffect(() => {
     loadVisits();
+    const fetchAddr = (lat: number, lng: number) => {
+      apiFetch(`/api/attendance/reverse-geocode?lat=${lat}&lon=${lng}`)
+        .then((r) => {
+          if (r?.address) setAddressText(r.address);
+        })
+        .catch(() => {});
+    };
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => setCoords({ lat: 10.7769, lng: 106.7009 }), // Fallback HCM if denied
+        (pos) => {
+          setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+          fetchAddr(pos.coords.latitude, pos.coords.longitude);
+        },
+        () => {
+          setCoords({ lat: 10.7769, lng: 106.7009 });
+          fetchAddr(10.7769, 106.7009);
+        },
       );
     }
   }, []);
@@ -59,23 +73,75 @@ export default function SaleCheckinView({ currentUser }: { currentUser: any }) {
       const ctx = canvas.getContext('2d')!;
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-      // Draw Anti-Cheat Watermark Bar (proportional so it's always bold & legible)
-      const nowStr = new Date().toLocaleString('vi-VN');
+      // Draw Timemark-style Watermark Overlay
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      const dateStr = now.toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
       const gpsStr = coords
-        ? `GPS: ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`
-        : 'GPS: Đang lấy tọa độ';
-      const titleSize = Math.max(22, Math.round(canvas.width * 0.034));
-      const subSize = Math.max(18, Math.round(canvas.width * 0.026));
-      const barH = titleSize + subSize + 40;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
-      ctx.fillRect(0, canvas.height - barH, canvas.width, barH);
+        ? `${coords.lat.toFixed(5)}°N, ${coords.lng.toFixed(5)}°E`
+        : 'Đang lấy tọa độ GPS';
+      const addrLine = addressText || `Tọa độ: ${gpsStr}`;
 
+      const base = Math.min(canvas.width, canvas.height);
+      const timeFont = Math.max(42, Math.round(base * 0.085));
+      const dateFont = Math.max(18, Math.round(base * 0.032));
+      const bodyFont = Math.max(16, Math.round(base * 0.028));
+      const pad = Math.max(20, Math.round(base * 0.035));
+
+      // Gradient backdrop at bottom for high contrast
+      const overlayH = Math.round(timeFont + bodyFont * 5.2 + pad * 2);
+      const grad = ctx.createLinearGradient(0, canvas.height - overlayH, 0, canvas.height);
+      grad.addColorStop(0, 'rgba(15, 23, 42, 0)');
+      grad.addColorStop(0.28, 'rgba(15, 23, 42, 0.72)');
+      grad.addColorStop(1, 'rgba(15, 23, 42, 0.92)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, canvas.height - overlayH, canvas.width, overlayH);
+
+      let y = canvas.height - overlayH + pad + timeFont;
+      // Big Time + Amber Divider + Date
       ctx.fillStyle = '#ffffff';
-      ctx.font = `bold ${titleSize}px sans-serif`;
-      ctx.fillText(`${currentUser.fullName} (${currentUser.employeeCode})`, 20, canvas.height - barH + titleSize + 10);
-      ctx.font = `bold ${subSize}px monospace`;
-      ctx.fillStyle = '#93c5fd';
-      ctx.fillText(`${nowStr}  |  ${gpsStr}`, 20, canvas.height - 16);
+      ctx.font = `bold ${timeFont}px sans-serif`;
+      ctx.fillText(timeStr, pad, y);
+      const timeW = ctx.measureText(timeStr).width;
+
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(pad + timeW + 14, y - timeFont * 0.8, 4, timeFont * 0.85);
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = `bold ${dateFont}px sans-serif`;
+      ctx.fillText(dateStr, pad + timeW + 28, y - timeFont * 0.25);
+
+      y += bodyFont * 1.4;
+      // Street address (truncate/wrap cleanly into max 2 lines)
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold ${bodyFont}px sans-serif`;
+      const maxWText = canvas.width - pad * 2;
+      const words = addrLine.split(' ');
+      let line1 = '';
+      let line2 = '';
+      for (const w of words) {
+        if (ctx.measureText(line1 + w).width < maxWText && !line2) {
+          line1 += (line1 ? ' ' : '') + w;
+        } else {
+          line2 += (line2 ? ' ' : '') + w;
+        }
+      }
+      ctx.fillText(line1, pad, y);
+      if (line2) {
+        y += bodyFont * 1.3;
+        ctx.fillText(line2.slice(0, 65), pad, y);
+      }
+
+      // Frosted info card
+      y += bodyFont * 0.8;
+      const cardH = bodyFont * 3.1;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.fillRect(pad, y, maxWText, cardH);
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = `${Math.round(bodyFont * 0.88)}px sans-serif`;
+      ctx.fillText(`NV: ${currentUser.fullName} (${currentUser.employeeCode})`, pad + 12, y + bodyFont * 1.1);
+      ctx.fillText(`GPS: ${gpsStr}${clientName ? `  |  KH: ${clientName}` : ''}`, pad + 12, y + bodyFont * 2.35);
 
       canvas.toBlob(
         (blob) => {
@@ -106,6 +172,7 @@ export default function SaleCheckinView({ currentUser }: { currentUser: any }) {
       fd.append('note', note);
       fd.append('latitude', String(coords?.lat || 10.7769));
       fd.append('longitude', String(coords?.lng || 106.7009));
+      fd.append('addressText', addressText);
 
       await apiFetch('/api/attendance/sale-visit', { method: 'POST', body: fd });
       setClientName('');
@@ -418,6 +485,7 @@ export default function SaleCheckinView({ currentUser }: { currentUser: any }) {
                   </span>
                 </div>
                 <p className="text-xs text-slate-600">Sale: <b>{v.user?.fullName}</b></p>
+                {v.addressText && <p className="text-[11px] text-slate-500">{v.addressText}</p>}
                 {v.note && <p className="text-xs text-slate-500">{v.note}</p>}
                 <a
                   href={`https://www.google.com/maps?q=${v.latitude},${v.longitude}`}

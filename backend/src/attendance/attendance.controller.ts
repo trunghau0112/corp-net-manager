@@ -112,4 +112,19 @@ export class AttendanceController {
   listSaleVisits(@Req() req: any, @Query('date') date?: string) {
     return this.attendanceService.listSaleVisits(req.user, date);
   }
+
+  @Get('reverse-geocode')
+  async reverseGeocode(@Query('lat') lat: string, @Query('lon') lon: string) {
+    try {
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&accept-language=vi`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'LAN-HR-Enterprise/1.0' },
+      });
+      if (!res.ok) return { address: '' };
+      const data: any = await res.json();
+      return { address: data.display_name || '' };
+    } catch {
+      return { address: '' };
+    }
+  }
 }
