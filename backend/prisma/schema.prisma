@@ -61,6 +61,7 @@ model User {
   ticketComments      ItTicketComment[]
   assets              Asset[]
   announcementReads   AnnouncementRead[]
+  documents           EmployeeDocument[]
 }
 
 model SystemSetting {
@@ -340,4 +341,17 @@ model UserCreationRequest {
   initialTempPassword String?
   reviewedById        String?
   createdAt           DateTime @default(now())
+}
+
+model EmployeeDocument {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  docType      String   // CV | CCCD | CONTRACT | DEGREE | OTHER
+  title        String
+  fileUrl      String
+  fileName     String
+  fileSize     Int      @default(0)
+  uploadedById String?
+  createdAt    DateTime @default(now())
 }

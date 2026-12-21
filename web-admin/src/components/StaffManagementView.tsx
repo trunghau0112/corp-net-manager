@@ -2,8 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
-import { UserPlus, UserX, Megaphone, CheckCircle2, Check, X, Globe, ShieldAlert } from 'lucide-react';
-import { apiFetch, getSocketConfig } from '@/lib/api';
+import { UserPlus, UserX, RotateCcw, Megaphone, CheckCircle2, Check, X, Globe, ShieldAlert, FolderOpen, Upload, Trash2, History } from 'lucide-react';
+import { apiFetch, getApiBase, getSocketConfig } from '@/lib/api';
 
 const ROLE_LABELS: Record<string, string> = {
   SUPER_ADMIN: 'Dev / Super Admin',
@@ -16,11 +16,21 @@ const ROLE_LABELS: Record<string, string> = {
 
 export default function StaffManagementView({ currentUser }: { currentUser: any }) {
   const [users, setUsers] = useState<any[]>([]);
+  const [userFilter, setUserFilter] = useState<'ACTIVE' | 'LOCKED' | 'ALL'>('ACTIVE');
   const [depts, setDepts] = useState<any[]>([]);
   const [announcements, setAnnouncements] = useState<any[]>([]);
   const [userRequests, setUserRequests] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [hideProcessedReq, setHideProcessedReq] = useState(false);
   const [msg, setMsg] = useState('');
+
+  // Employee Documents Modal
+  const [docUser, setDocUser] = useState<any>(null);
+  const [docs, setDocs] = useState<any[]>([]);
+  const [docType, setDocType] = useState('CV');
+  const [docTitle, setDocTitle] = useState('');
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
 
   // Create user form (HR/Admin)
   const [showCreate, setShowCreate] = useState(false);
@@ -52,10 +62,12 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
   const isHrOrAdmin = ['HR', 'SUPER_ADMIN'].includes(currentUser.role);
   const isLeader = currentUser.role === 'LEADER';
 
-  const load = async () => {
+  const load = async (filterOverride?: 'ACTIVE' | 'LOCKED' | 'ALL') => {
+    const f = filterOverride || userFilter;
+    const activeParam = f === 'LOCKED' ? 'false' : f === 'ALL' ? 'all' : 'true';
     try {
       const [u, d, a] = await Promise.all([
-        apiFetch('/api/hr/users'),
+        apiFetch(`/api/hr/users?activeOnly=${activeParam}`),
         apiFetch('/api/hr/departments'),
         apiFetch('/api/chat/announcements'),
       ]);
@@ -64,6 +76,9 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
       setAnnouncements(a);
       if (isHrOrAdmin || isLeader) {
         apiFetch('/api/hr/user-requests').then(setUserRequests).catch(() => {});
+      }
+      if (['HR', 'SUPER_ADMIN', 'IT_HELPDESK'].includes(currentUser.role)) {
+        apiFetch('/api/hr/audit-logs').then(setAuditLogs).catch(() => {});
       }
     } catch (e: any) {
       setMsg(`Lỗi tải dữ liệu: ${e.message}`);
@@ -80,7 +95,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
     return () => {
       socket.disconnect();
     };
-  }, []);
+  }, [userFilter]);
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -141,6 +156,52 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
     if (!confirm(`Xác nhận Offboarding khóa tài khoản & thiết bị của ${name}?`)) return;
     const res = await apiFetch(`/api/hr/users/${id}/offboard`, { method: 'POST' });
     setMsg(res.message);
+    load();
+  };
+
+  const handleRehire = async (id: string, name: string) => {
+    if (!confirm(`Mở khóa & khôi phục tài khoản cho ${name}?`)) return;
+    const res = await apiFetch(`/api/hr/users/${id}/rehire`, { method: 'POST' });
+    setMsg(res.message);
+    load();
+  };
+
+  const openDocsModal = async (u: any) => {
+    setDocUser(u);
+    setDocType('CV');
+    setDocTitle('');
+    setDocFile(null);
+    const list = await apiFetch(`/api/hr/users/${u.id}/documents`).catch(() => []);
+    setDocs(list);
+  };
+
+  const handleUploadDoc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!docUser || !docFile) return;
+    setUploadingDoc(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', docFile);
+      fd.append('docType', docType);
+      if (docTitle.trim()) fd.append('title', docTitle.trim());
+      await apiFetch(`/api/hr/users/${docUser.id}/documents`, { method: 'POST', body: fd });
+      setDocTitle('');
+      setDocFile(null);
+      const list = await apiFetch(`/api/hr/users/${docUser.id}/documents`);
+      setDocs(list);
+      load();
+    } catch (err: any) {
+      setMsg(`Lỗi tải hồ sơ: ${err.message}`);
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
+
+  const handleDeleteDoc = async (docId: string) => {
+    if (!docUser || !confirm('Xóa tệp hồ sơ này?')) return;
+    await apiFetch(`/api/hr/documents/${docId}`, { method: 'DELETE' });
+    const list = await apiFetch(`/api/hr/users/${docUser.id}/documents`);
+    setDocs(list);
     load();
   };
 
@@ -471,14 +532,22 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
                 <th className="px-4 py-2.5">Phép còn</th>
                 <th className="px-4 py-2.5">Thiết bị ĐT</th>
                 <th className="px-4 py-2.5">4G/5G Ngoài (Bấm để đổi)</th>
+                <th className="px-4 py-2.5">Hồ sơ / CV</th>
                 {isHrOrAdmin && <th className="px-4 py-2.5 text-right">Thao tác</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 tabular-nums">
               {users.map((u) => (
-                <tr key={u.id} className="hover:bg-slate-50">
+                <tr key={u.id} className={`hover:bg-slate-50 ${!u.isActive ? 'bg-red-50/40' : ''}`}>
                   <td className="px-4 py-2.5 font-mono text-slate-500">{u.employeeCode}</td>
-                  <td className="px-4 py-2.5 font-semibold text-slate-900">{u.fullName}</td>
+                  <td className="px-4 py-2.5 font-semibold text-slate-900">
+                    <div>{u.fullName}</div>
+                    {!u.isActive && (
+                      <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-semibold">
+                        Đã khóa {u.offboardedAt ? `(${new Date(u.offboardedAt).toLocaleDateString('vi-VN')})` : ''}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-2.5 text-slate-600">{u.department?.name || '-'}</td>
                   <td className="px-4 py-2.5">
                     <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
@@ -532,16 +601,36 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
                       )}
                     </button>
                   </td>
+                  <td className="px-4 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => openDocsModal(u)}
+                      className="px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5 text-blue-600" />
+                      Hồ sơ ({u._count?.documents ?? 0})
+                    </button>
+                  </td>
                   {isHrOrAdmin && (
                     <td className="px-4 py-2.5 text-right">
                       {u.id !== currentUser.id && (
-                        <button
-                          onClick={() => handleOffboard(u.id, u.fullName)}
-                          className="px-2 py-1 rounded bg-red-50 text-red-700 hover:bg-red-100 inline-flex items-center gap-1"
-                          title="Offboarding 1 chạm"
-                        >
-                          <UserX className="w-3 h-3" /> Nghỉ việc
-                        </button>
+                        u.isActive ? (
+                          <button
+                            onClick={() => handleOffboard(u.id, u.fullName)}
+                            className="px-2 py-1 rounded bg-red-50 text-red-700 hover:bg-red-100 inline-flex items-center gap-1"
+                            title="Offboarding 1 chạm"
+                          >
+                            <UserX className="w-3 h-3" /> Nghỉ việc
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => handleRehire(u.id, u.fullName)}
+                            className="px-2 py-1 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 inline-flex items-center gap-1 font-semibold"
+                            title="Mở khóa & khôi phục tài khoản"
+                          >
+                            <RotateCcw className="w-3 h-3" /> Mở khóa
+                          </button>
+                        )
                       )}
                     </td>
                   )}
@@ -551,6 +640,186 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
           </table>
         </div>
       </div>
+
+      {/* Filter Bar for Active vs Locked Users + Audit Log */}
+      {isHrOrAdmin && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-5 py-3 shadow-xs">
+          <div className="text-xs font-bold text-slate-700">Chế độ xem danh sách nhân sự:</div>
+          <div className="flex gap-1.5">
+            {([
+              ['ACTIVE', 'Đang hoạt động'],
+              ['LOCKED', 'Đã khóa / Nghỉ việc'],
+              ['ALL', 'Tất cả'],
+            ] as const).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setUserFilter(val)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                  userFilter === val
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* HR Audit Log Section */}
+      {['HR', 'SUPER_ADMIN', 'IT_HELPDESK'].includes(currentUser.role) && auditLogs.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center gap-2">
+            <History className="w-4 h-4 text-slate-600" />
+            <h3 className="text-sm font-bold text-slate-900">Nhật Ký Khóa / Mở Khóa & Lưu Trữ Hồ Sơ</h3>
+          </div>
+          <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 text-xs">
+            {auditLogs.map((log) => (
+              <div key={log.id} className="px-5 py-2.5 flex items-center justify-between gap-3">
+                <div>
+                  <span className="font-semibold text-slate-900">{log.actor?.fullName || 'Hệ thống'}</span>{' '}
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px] text-slate-700">
+                    {log.action === 'OFFBOARD_USER'
+                      ? 'KHÓA TÀI KHOẢN'
+                      : log.action === 'REHIRE_USER'
+                      ? 'MỞ KHÓA'
+                      : log.action === 'UPLOAD_DOCUMENT'
+                      ? 'TẢI LÊN HỒ SƠ'
+                      : log.action === 'DELETE_DOCUMENT'
+                      ? 'XÓA HỒ SƠ'
+                      : log.action}
+                  </span>{' '}
+                  {log.targetUser && (
+                    <span className="font-semibold text-blue-700">
+                      {log.targetUser.fullName} ({log.targetUser.employeeCode})
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
+                  {new Date(log.createdAt).toLocaleString('vi-VN')}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Employee Documents Modal (CV, CCCD, Contract) */}
+      {docUser && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-2xl w-full p-5 space-y-4 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Kho Hồ Sơ Nhân Sự: {docUser.fullName} ({docUser.employeeCode})
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Lưu trữ CV, CCCD/CMND, Hợp đồng lao động, Bằng cấp (vẫn lưu giữ kể cả khi nhân viên nghỉ việc)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDocUser(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {isHrOrAdmin && (
+              <form onSubmit={handleUploadDoc} className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Loại hồ sơ</label>
+                  <select
+                    value={docType}
+                    onChange={(e) => setDocType(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                  >
+                    <option value="CV">CV / Sơ yếu lý lịch</option>
+                    <option value="CCCD">CCCD / CMND</option>
+                    <option value="CONTRACT">Hợp đồng lao động</option>
+                    <option value="DEGREE">Bằng cấp / Chứng chỉ</option>
+                    <option value="OTHER">Hồ sơ khác</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tên tài liệu</label>
+                  <input
+                    type="text"
+                    value={docTitle}
+                    onChange={(e) => setDocTitle(e.target.value)}
+                    placeholder="VD: CCCD mặt trước..."
+                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Chọn tệp (PDF/Ảnh)</label>
+                  <input
+                    type="file"
+                    required
+                    onChange={(e) => setDocFile(e.target.files?.[0] || null)}
+                    className="w-full text-[11px] text-slate-600"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={uploadingDoc || !docFile}
+                  className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploadingDoc ? 'Đang tải...' : 'Tải lên'}
+                </button>
+              </form>
+            )}
+
+            <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+              {docs.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  Chưa có hồ sơ nào được lưu cho nhân viên này.
+                </div>
+              ) : (
+                docs.map((d) => (
+                  <div key={d.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold text-[10px]">
+                          {d.docType}
+                        </span>
+                        <span className="font-semibold text-slate-900 truncate">{d.title}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        {d.fileName} · {(d.fileSize / 1024).toFixed(0)} KB · {new Date(d.createdAt).toLocaleString('vi-VN')}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <a
+                        href={`${getApiBase()}${d.fileUrl}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
+                      >
+                        Mở / Tải về
+                      </a>
+                      {isHrOrAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDoc(d.id)}
+                          className="p-1.5 rounded text-red-600 hover:bg-red-50"
+                          title="Xóa tài liệu"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

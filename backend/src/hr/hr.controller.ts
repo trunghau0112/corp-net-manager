@@ -1,6 +1,8 @@
 import {
+  BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -8,11 +10,20 @@ import {
   Query,
   Req,
   Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import * as fs from 'fs';
+import * as path from 'path';
 import { Response } from 'express';
 import { AuthGuard, Roles, RolesGuard } from '../auth/auth.guard';
 import { HrService } from './hr.service';
+
+const HR_DOCS_DIR = path.join(process.cwd(), 'uploads', 'hr-docs');
+fs.mkdirSync(HR_DOCS_DIR, { recursive: true });
 
 @UseGuards(AuthGuard, RolesGuard)
 @Controller('api/hr')
@@ -35,8 +46,11 @@ export class HrController {
     @Req() req: any,
     @Query('departmentId') departmentId?: string,
     @Query('search') search?: string,
+    @Query('activeOnly') activeOnly?: string,
   ) {
-    return this.hrService.listUsers(req.user, { departmentId, search });
+    const activeFilter: boolean | 'all' | undefined =
+      activeOnly === 'all' ? 'all' : activeOnly === 'false' ? false : true;
+    return this.hrService.listUsers(req.user, { departmentId, search, activeOnly: activeFilter });
   }
 
   @Roles('HR', 'IT_HELPDESK', 'SUPER_ADMIN')
@@ -55,6 +69,61 @@ export class HrController {
   @Post('users/:id/offboard')
   offboardUser(@Param('id') id: string, @Req() req: any) {
     return this.hrService.offboardUser(id, req.user.id);
+  }
+
+  @Roles('HR', 'SUPER_ADMIN')
+  @Post('users/:id/rehire')
+  rehireUser(@Param('id') id: string, @Req() req: any) {
+    return this.hrService.rehireUser(id, req.user.id);
+  }
+
+  @Roles('HR', 'SUPER_ADMIN', 'IT_HELPDESK')
+  @Get('audit-logs')
+  listAuditLogs() {
+    return this.hrService.listAuditLogs();
+  }
+
+  @Roles('HR', 'SUPER_ADMIN', 'LEADER')
+  @Get('users/:id/documents')
+  listUserDocuments(@Param('id') id: string) {
+    return this.hrService.listUserDocuments(id);
+  }
+
+  @Roles('HR', 'SUPER_ADMIN')
+  @Post('users/:id/documents')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: HR_DOCS_DIR,
+        filename: (_req, file, cb) => {
+          const ext = path.extname(file.originalname || '');
+          cb(null, `hrdoc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}${ext}`);
+        },
+      }),
+      limits: { fileSize: 20 * 1024 * 1024 },
+    }),
+  )
+  uploadUserDocument(
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() body: { docType?: string; title?: string },
+    @Req() req: any,
+  ) {
+    if (!file) throw new BadRequestException('Vui lòng chọn tệp hồ sơ cần tải lên');
+    const originalName = Buffer.from(file.originalname || 'document', 'latin1').toString('utf8');
+    return this.hrService.addUserDocument(id, req.user.id, {
+      docType: body.docType || 'OTHER',
+      title: body.title?.trim() || originalName,
+      fileUrl: `/uploads/hr-docs/${file.filename}`,
+      fileName: originalName,
+      fileSize: file.size || 0,
+    });
+  }
+
+  @Roles('HR', 'SUPER_ADMIN')
+  @Delete('documents/:docId')
+  deleteUserDocument(@Param('docId') docId: string, @Req() req: any) {
+    return this.hrService.deleteUserDocument(docId, req.user.id);
   }
 
   @Get('leave-quotas')

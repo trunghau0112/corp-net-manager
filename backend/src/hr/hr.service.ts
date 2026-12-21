@@ -32,14 +32,19 @@ export class HrService {
     return this.prisma.department.create({ data: dto });
   }
 
-  async listUsers(currentUser: any, filters?: { departmentId?: string; search?: string; activeOnly?: boolean }) {
+  async listUsers(
+    currentUser: any,
+    filters?: { departmentId?: string; search?: string; activeOnly?: boolean | 'all' },
+  ) {
     const where: any = {};
     if (currentUser.role === 'LEADER') {
       where.departmentId = currentUser.departmentId;
     } else if (filters?.departmentId) {
       where.departmentId = filters.departmentId;
     }
-    if (filters?.activeOnly !== false) {
+    if (filters?.activeOnly === false) {
+      where.isActive = false;
+    } else if (filters?.activeOnly !== 'all') {
       where.isActive = true;
     }
     if (filters?.search) {
@@ -57,6 +62,7 @@ export class HrService {
         shift: true,
         leaveQuotas: true,
         devices: { select: { id: true, hostname: true, lastIp: true, isLocked: true, lastSeenAt: true } },
+        _count: { select: { documents: true } },
       },
       orderBy: { employeeCode: 'asc' },
     });
@@ -161,6 +167,113 @@ export class HrService {
       message: `Đã khóa tài khoản & thiết bị của ${user.fullName}`,
       assetsToReclaim: user.assets,
     };
+  }
+
+  async rehireUser(id: string, actorId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id } });
+    if (!user) throw new NotFoundException('Không tìm thấy nhân viên');
+
+    await this.prisma.user.update({
+      where: { id },
+      data: { isActive: true, offboardedAt: null },
+    });
+    await this.prisma.device.updateMany({
+      where: { userId: id },
+      data: { isLocked: false },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId,
+        action: 'REHIRE_USER',
+        targetType: 'USER',
+        targetId: id,
+        detailsJson: JSON.stringify({ fullName: user.fullName, employeeCode: user.employeeCode }),
+      },
+    });
+
+    return {
+      success: true,
+      message: `Đã mở khóa & khôi phục tài khoản cho ${user.fullName}`,
+    };
+  }
+
+  async listAuditLogs() {
+    const logs = await this.prisma.auditLog.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 80,
+    });
+    const userIds = Array.from(
+      new Set(
+        logs
+          .flatMap((l) => [l.actorId, l.targetType === 'USER' ? l.targetId : null])
+          .filter(Boolean) as string[],
+      ),
+    );
+    const users = userIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, fullName: true, employeeCode: true },
+        })
+      : [];
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    return logs.map((l) => ({
+      ...l,
+      actor: l.actorId ? userMap.get(l.actorId) || null : null,
+      targetUser: l.targetType === 'USER' && l.targetId ? userMap.get(l.targetId) || null : null,
+    }));
+  }
+
+  async listUserDocuments(userId: string) {
+    return this.prisma.employeeDocument.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async addUserDocument(
+    userId: string,
+    actorId: string,
+    dto: { docType: string; title: string; fileUrl: string; fileName: string; fileSize: number },
+  ) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('Không tìm thấy nhân viên');
+    const doc = await this.prisma.employeeDocument.create({
+      data: {
+        userId,
+        docType: dto.docType || 'OTHER',
+        title: dto.title || dto.fileName,
+        fileUrl: dto.fileUrl,
+        fileName: dto.fileName,
+        fileSize: dto.fileSize || 0,
+        uploadedById: actorId,
+      },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId,
+        action: 'UPLOAD_DOCUMENT',
+        targetType: 'USER',
+        targetId: userId,
+        detailsJson: JSON.stringify({ docType: doc.docType, title: doc.title, fileName: doc.fileName }),
+      },
+    });
+    return doc;
+  }
+
+  async deleteUserDocument(docId: string, actorId: string) {
+    const doc = await this.prisma.employeeDocument.findUnique({ where: { id: docId } });
+    if (!doc) throw new NotFoundException('Không tìm thấy hồ sơ');
+    await this.prisma.employeeDocument.delete({ where: { id: docId } });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId,
+        action: 'DELETE_DOCUMENT',
+        targetType: 'USER',
+        targetId: doc.userId,
+        detailsJson: JSON.stringify({ docType: doc.docType, title: doc.title, fileName: doc.fileName }),
+      },
+    });
+    return { success: true };
   }
 
   async grantLeaveQuota(dto: {
