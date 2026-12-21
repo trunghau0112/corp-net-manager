@@ -610,12 +610,12 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
                 onChange={(e) => setTicketCategory(e.target.value as any)}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white font-semibold"
               >
-                <option value="HARDWARE_NETWORK">🔧 Báo hỏng / Mạng LAN / Máy in</option>
+                <option value="HARDWARE_NETWORK">Báo hỏng / Mạng LAN / Máy in</option>
                 {canRequestNewUser && (
-                  <option value="CREATE_USER">👤 Xin cấp tài khoản / User NV mới</option>
+                  <option value="CREATE_USER">Xin cấp tài khoản / User NV mới</option>
                 )}
-                <option value="DEVICE_REQUEST">💻 Xin cấp / Đổi thiết bị (Laptop, PC)</option>
-                <option value="SOFTWARE_ACCESS">⚙️ Cài đặt phần mềm / Cấp quyền</option>
+                <option value="DEVICE_REQUEST">Xin cấp / Đổi thiết bị (Laptop, PC)</option>
+                <option value="SOFTWARE_ACCESS">Cài đặt phần mềm / Cấp quyền</option>
               </select>
             </div>
             <div>

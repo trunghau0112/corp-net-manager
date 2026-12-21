@@ -25,6 +25,8 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [hideProcessedReq, setHideProcessedReq] = useState(false);
   const [msg, setMsg] = useState('');
+  const [subTab, setSubTab] = useState<'STAFF' | 'REQUESTS' | 'ANNOUNCEMENTS' | 'AUDIT'>('STAFF');
+  const [drawerTab, setDrawerTab] = useState<'INFO' | 'DOCS'>('DOCS');
 
   // Edit Employee Modal
   const [editUser, setEditUser] = useState<any>(null);
@@ -173,14 +175,21 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
     load();
   };
 
-  const openEditModal = (u: any) => {
+  const openEditModal = async (u: any, tab: 'INFO' | 'DOCS' = 'INFO') => {
     setEditUser(u);
+    setDocUser(u);
+    setDrawerTab(tab);
     setEditForm({
       fullName: u.fullName || '',
       phone: u.phone || '',
       role: u.role || 'STAFF',
       departmentId: u.departmentId || u.department?.id || '',
     });
+    setDocType('CV');
+    setDocTitle('');
+    setDocFile(null);
+    const list = await apiFetch(`/api/hr/users/${u.id}/documents`).catch(() => []);
+    setDocs(list);
   };
 
   const handleSaveEditUser = async (e: React.FormEvent) => {
@@ -205,12 +214,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
   };
 
   const openDocsModal = async (u: any) => {
-    setDocUser(u);
-    setDocType('CV');
-    setDocTitle('');
-    setDocFile(null);
-    const list = await apiFetch(`/api/hr/users/${u.id}/documents`).catch(() => []);
-    setDocs(list);
+    await openEditModal(u, 'DOCS');
   };
 
   const handleUploadDoc = async (e: React.FormEvent) => {
@@ -261,15 +265,61 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {msg && (
-        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
-          {msg}
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold flex items-center justify-between">
+          <span>{msg}</span>
+          <button type="button" onClick={() => setMsg('')} className="hover:underline">Đóng</button>
         </div>
       )}
 
+      {/* Segmented Sub-tabs */}
+      <div className="flex flex-wrap gap-1.5 bg-white border border-slate-200 rounded-xl p-1.5">
+        <button
+          type="button"
+          onClick={() => setSubTab('STAFF')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
+            subTab === 'STAFF' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          {isBasicStaff ? 'Hồ sơ cá nhân' : `Danh sách nhân sự (${users.length})`}
+        </button>
+        {(isHrOrAdmin || isLeader) && (
+          <button
+            type="button"
+            onClick={() => setSubTab('REQUESTS')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
+              subTab === 'REQUESTS' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            Yêu cầu tạo User ({userRequests.filter((r) => r.status === 'PENDING').length})
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setSubTab('ANNOUNCEMENTS')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
+            subTab === 'ANNOUNCEMENTS' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Thông báo bắt buộc ({announcements.filter((a) => !a.hasRead).length})
+        </button>
+        {['HR', 'SUPER_ADMIN', 'IT_HELPDESK'].includes(currentUser.role) && (
+          <button
+            type="button"
+            onClick={() => setSubTab('AUDIT')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
+              subTab === 'AUDIT' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            Nhật ký hệ thống
+          </button>
+        )}
+      </div>
+
       {/* Mandatory Announcements */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-xs">
+      {subTab === 'ANNOUNCEMENTS' && (
+      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
         <div className="flex items-center gap-2">
           <Megaphone className="w-4 h-4 text-blue-600" />
           <h3 className="text-sm font-bold text-slate-900">Thông Báo Bắt Buộc & Ký Nhận Đã Đọc</h3>
@@ -323,10 +373,11 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
           ))}
         </div>
       </div>
+      )}
 
       {/* Pending User Creation Requests from Leaders */}
-      {(isHrOrAdmin || isLeader) && userRequests.length > 0 && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+      {subTab === 'REQUESTS' && (isHrOrAdmin || isLeader) && (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">
               Yêu Cầu Cấp Tài Khoản Nhân Viên Mới (Leader → HR)
@@ -426,7 +477,9 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
       )}
 
       {/* Staff List */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+      {subTab === 'STAFF' && (
+      <>
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900">
@@ -732,9 +785,9 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
         </div>
       </div>
 
-      {/* Filter Bar for Active vs Locked Users + Audit Log */}
+      {/* Filter Bar for Active vs Locked Users */}
       {isHrOrAdmin && (
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-5 py-3 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-5 py-3">
           <div className="text-xs font-bold text-slate-700">Chế độ xem danh sách nhân sự:</div>
           <div className="flex gap-1.5">
             {([
@@ -758,243 +811,269 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
           </div>
         </div>
       )}
+      </>
+      )}
 
       {/* HR Audit Log Section */}
-      {['HR', 'SUPER_ADMIN', 'IT_HELPDESK'].includes(currentUser.role) && auditLogs.length > 0 && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+      {subTab === 'AUDIT' && ['HR', 'SUPER_ADMIN', 'IT_HELPDESK'].includes(currentUser.role) && (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 flex items-center gap-2">
             <History className="w-4 h-4 text-slate-600" />
             <h3 className="text-sm font-bold text-slate-900">Nhật Ký Khóa / Mở Khóa & Lưu Trữ Hồ Sơ</h3>
           </div>
-          <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 text-xs">
-            {auditLogs.map((log) => (
-              <div key={log.id} className="px-5 py-2.5 flex items-center justify-between gap-3">
-                <div>
-                  <span className="font-semibold text-slate-900">{log.actor?.fullName || 'Hệ thống'}</span>{' '}
-                  <span className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px] text-slate-700">
-                    {log.action === 'OFFBOARD_USER'
-                      ? 'KHÓA TÀI KHOẢN'
-                      : log.action === 'REHIRE_USER'
-                      ? 'MỞ KHÓA'
-                      : log.action === 'UPLOAD_DOCUMENT'
-                      ? 'TẢI LÊN HỒ SƠ'
-                      : log.action === 'DELETE_DOCUMENT'
-                      ? 'XÓA HỒ SƠ'
-                      : log.action}
-                  </span>{' '}
-                  {log.targetUser && (
-                    <span className="font-semibold text-blue-700">
-                      {log.targetUser.fullName} ({log.targetUser.employeeCode})
-                    </span>
-                  )}
+          <div className="max-h-[480px] overflow-y-auto divide-y divide-slate-100 text-xs">
+            {auditLogs.length === 0 ? (
+              <div className="p-8 text-center text-slate-400">Chưa có nhật ký nào được ghi nhận.</div>
+            ) : (
+              auditLogs.map((log) => (
+                <div key={log.id} className="px-5 py-2.5 flex items-center justify-between gap-3">
+                  <div>
+                    <span className="font-semibold text-slate-900">{log.actor?.fullName || 'Hệ thống'}</span>{' '}
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px] text-slate-700">
+                      {log.action === 'OFFBOARD_USER'
+                        ? 'KHÓA TÀI KHOẢN'
+                        : log.action === 'REHIRE_USER'
+                        ? 'MỞ KHÓA'
+                        : log.action === 'UPLOAD_DOCUMENT'
+                        ? 'TẢI LÊN HỒ SƠ'
+                        : log.action === 'DELETE_DOCUMENT'
+                        ? 'XÓA HỒ SƠ'
+                        : log.action}
+                    </span>{' '}
+                    {log.targetUser && (
+                      <span className="font-semibold text-blue-700">
+                        {log.targetUser.fullName} ({log.targetUser.employeeCode})
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
+                    {new Date(log.createdAt).toLocaleString('vi-VN')}
+                  </span>
                 </div>
-                <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
-                  {new Date(log.createdAt).toLocaleString('vi-VN')}
-                </span>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       )}
 
-      {/* Edit Employee Modal */}
-      {editUser && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSaveEditUser}
-            className="bg-white rounded-xl max-w-md w-full p-5 space-y-3.5 shadow-xl border border-slate-200"
+      {/* Unified Employee Slide-over Drawer (Info + Edit + CV/CCCD Archive) */}
+      {(editUser || docUser) && (() => {
+        const activeUser = editUser || docUser;
+        return (
+          <div
+            onClick={() => {
+              setEditUser(null);
+              setDocUser(null);
+            }}
+            className="fixed inset-0 z-50 bg-slate-950/50 flex justify-end"
           >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
-              <h3 className="text-sm font-bold text-slate-900">
-                Cập Nhật Nhân Sự: {editUser.employeeCode}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditUser(null)}
-                className="p-1 rounded hover:bg-slate-100 text-slate-500"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Họ và tên</label>
-              <input
-                required
-                value={editForm.fullName}
-                onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Số điện thoại</label>
-              <input
-                value={editForm.phone}
-                onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Vai trò</label>
-              <select
-                value={editForm.role}
-                onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
-              >
-                {Object.entries(ROLE_LABELS).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Phòng ban / Nhóm</label>
-              <select
-                value={editForm.departmentId}
-                onChange={(e) => setEditForm({ ...editForm, departmentId: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
-              >
-                <option value="">-- Chưa phân nhóm --</option>
-                {depts.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditUser(null)}
-                className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
-              >
-                Lưu thay đổi
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Employee Documents Modal (CV, CCCD, Contract) */}
-      {docUser && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-2xl w-full p-5 space-y-4 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  Kho Hồ Sơ Nhân Sự: {docUser.fullName} ({docUser.employeeCode})
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Lưu trữ CV, CCCD/CMND, Hợp đồng lao động, Bằng cấp (vẫn lưu giữ kể cả khi nhân viên nghỉ việc)
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDocUser(null)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {isHrOrAdmin && (
-              <form onSubmit={handleUploadDoc} className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white max-w-lg w-full h-full shadow-2xl border-l border-slate-200 flex flex-col"
+            >
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Loại hồ sơ</label>
-                  <select
-                    value={docType}
-                    onChange={(e) => setDocType(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white"
-                  >
-                    <option value="CV">CV / Sơ yếu lý lịch</option>
-                    <option value="CCCD">CCCD / CMND</option>
-                    <option value="CONTRACT">Hợp đồng lao động</option>
-                    <option value="DEGREE">Bằng cấp / Chứng chỉ</option>
-                    <option value="OTHER">Hồ sơ khác</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tên tài liệu</label>
-                  <input
-                    type="text"
-                    value={docTitle}
-                    onChange={(e) => setDocTitle(e.target.value)}
-                    placeholder="VD: CCCD mặt trước..."
-                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Chọn tệp (PDF/Ảnh)</label>
-                  <input
-                    type="file"
-                    required
-                    onChange={(e) => setDocFile(e.target.files?.[0] || null)}
-                    className="w-full text-[11px] text-slate-600"
-                  />
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {activeUser.fullName} ({activeUser.employeeCode})
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {ROLE_LABELS[activeUser.role] || activeUser.role} · {activeUser.department?.name || 'Chưa phân nhóm'}
+                  </p>
                 </div>
                 <button
-                  type="submit"
-                  disabled={uploadingDoc || !docFile}
-                  className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                  type="button"
+                  onClick={() => {
+                    setEditUser(null);
+                    setDocUser(null);
+                  }}
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
                 >
-                  <Upload className="w-3.5 h-3.5" />
-                  {uploadingDoc ? 'Đang tải...' : 'Tải lên'}
+                  <X className="w-4 h-4" />
                 </button>
-              </form>
-            )}
+              </div>
 
-            <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
-              {docs.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-400">
-                  Chưa có hồ sơ nào được lưu cho nhân viên này.
-                </div>
-              ) : (
-                docs.map((d) => (
-                  <div key={d.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold text-[10px]">
-                          {d.docType}
-                        </span>
-                        <span className="font-semibold text-slate-900 truncate">{d.title}</span>
-                      </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
-                        {d.fileName} · {(d.fileSize / 1024).toFixed(0)} KB · {new Date(d.createdAt).toLocaleString('vi-VN')}
-                      </div>
+              <div className="px-5 pt-3 border-b border-slate-200 flex gap-4 text-xs font-semibold">
+                {isHrOrAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setDrawerTab('INFO')}
+                    className={`pb-2.5 border-b-2 transition ${
+                      drawerTab === 'INFO'
+                        ? 'border-slate-900 text-slate-900'
+                        : 'border-transparent text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Thông tin & Quyền
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab('DOCS')}
+                  className={`pb-2.5 border-b-2 transition ${
+                    drawerTab === 'DOCS'
+                      ? 'border-slate-900 text-slate-900'
+                      : 'border-transparent text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  Kho Hồ Sơ / CV ({docs.length})
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5">
+                {drawerTab === 'INFO' && isHrOrAdmin ? (
+                  <form onSubmit={handleSaveEditUser} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Họ và tên</label>
+                      <input
+                        required
+                        value={editForm.fullName}
+                        onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                      />
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <a
-                        href={`${getApiBase()}${d.fileUrl}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Số điện thoại</label>
+                      <input
+                        value={editForm.phone}
+                        onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Vai trò</label>
+                      <select
+                        value={editForm.role}
+                        onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
                       >
-                        Mở / Tải về
-                      </a>
-                      {isHrOrAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteDoc(d.id)}
-                          className="p-1.5 rounded text-red-600 hover:bg-red-50"
-                          title="Xóa tài liệu"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {Object.entries(ROLE_LABELS).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Phòng ban / Nhóm</label>
+                      <select
+                        value={editForm.departmentId}
+                        onChange={(e) => setEditForm({ ...editForm, departmentId: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
+                      >
+                        <option value="">-- Chưa phân nhóm --</option>
+                        {depts.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      type="submit"
+                      className="w-full py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+                    >
+                      Lưu thay đổi
+                    </button>
+                  </form>
+                ) : (
+                  <div className="space-y-4">
+                    {isHrOrAdmin && (
+                      <form onSubmit={handleUploadDoc} className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Loại hồ sơ</label>
+                            <select
+                              value={docType}
+                              onChange={(e) => setDocType(e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                            >
+                              <option value="CV">CV / Sơ yếu lý lịch</option>
+                              <option value="CCCD">CCCD / CMND</option>
+                              <option value="CONTRACT">Hợp đồng lao động</option>
+                              <option value="DEGREE">Bằng cấp / Chứng chỉ</option>
+                              <option value="OTHER">Hồ sơ khác</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tên tài liệu</label>
+                            <input
+                              type="text"
+                              value={docTitle}
+                              onChange={(e) => setDocTitle(e.target.value)}
+                              placeholder="VD: CCCD mặt trước..."
+                              className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <input
+                            type="file"
+                            required
+                            onChange={(e) => setDocFile(e.target.files?.[0] || null)}
+                            className="text-[11px] text-slate-600 flex-1 min-w-0"
+                          />
+                          <button
+                            type="submit"
+                            disabled={uploadingDoc || !docFile}
+                            className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            {uploadingDoc ? 'Đang tải...' : 'Tải lên'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                      {docs.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-slate-400">
+                          Chưa có hồ sơ nào được lưu cho nhân viên này.
+                        </div>
+                      ) : (
+                        docs.map((d) => (
+                          <div key={d.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                                  {d.docType}
+                                </span>
+                                <span className="font-semibold text-slate-900 truncate">{d.title}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                                {d.fileName} · {(d.fileSize / 1024).toFixed(0)} KB
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <a
+                                href={`${getApiBase()}${d.fileUrl}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
+                              >
+                                Mở
+                              </a>
+                              {isHrOrAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteDoc(d.id)}
+                                  className="p-1.5 rounded text-red-600 hover:bg-red-50"
+                                  title="Xóa tài liệu"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))
                       )}
                     </div>
                   </div>
-                ))
-              )}
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

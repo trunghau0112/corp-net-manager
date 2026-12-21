@@ -40,6 +40,7 @@ export default function LeaveAndRequestsView({ currentUser }: { currentUser: any
   const [departments, setDepartments] = useState<any[]>([]);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [subTab, setSubTab] = useState<'CREATE' | 'LIST' | 'QUOTA'>('CREATE');
 
   // Leave form
   const today = new Date().toISOString().slice(0, 10);
@@ -175,11 +176,43 @@ export default function LeaveAndRequestsView({ currentUser }: { currentUser: any
   };
 
   return (
-    <div className="space-y-6">
-      {err && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{err}</div>}
-      {msg && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{msg}</div>}
+    <div className="space-y-4">
+      {err && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">{err}</div>}
+      {msg && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">{msg}</div>}
+
+      {/* Segmented Sub-tabs */}
+      <div className="flex flex-wrap gap-1.5 bg-white border border-slate-200 rounded-xl p-1.5">
+        <button
+          type="button"
+          onClick={() => setSubTab('CREATE')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
+            subTab === 'CREATE' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Gửi đơn & Sửa giờ mới
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('LIST')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
+            subTab === 'LIST' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Lịch sử & Duyệt ({leaves.length + corrections.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('QUOTA')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
+            subTab === 'QUOTA' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          {isHrOrAdmin ? 'Cấp & Quản lý Quỹ phép' : 'Quỹ phép của tôi'}
+        </button>
+      </div>
 
       {/* Top Forms: Leave Request + Time Correction */}
+      {subTab === 'CREATE' && (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <form onSubmit={submitLeave} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-xs">
           <div className="flex items-center gap-2">
@@ -292,9 +325,10 @@ export default function LeaveAndRequestsView({ currentUser }: { currentUser: any
           </button>
         </form>
       </div>
+      )}
 
       {/* HR Grant Leave Quota Section */}
-      {isHrOrAdmin && (() => {
+      {subTab === 'QUOTA' && isHrOrAdmin && (() => {
         const q = grantSearch.trim().toLowerCase();
         const filteredUsers = users.filter((u) => {
           if (grantDeptFilter && u.department?.id !== grantDeptFilter && u.departmentId !== grantDeptFilter) {
@@ -452,7 +486,8 @@ export default function LeaveAndRequestsView({ currentUser }: { currentUser: any
       })()}
 
       {/* Leave Quotas Summary */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+      {subTab === 'QUOTA' && (
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <h3 className="text-sm font-bold text-slate-900">Quỹ Ngày Nghỉ Có Phép</h3>
           <span className="text-xs text-slate-500">{quotas.length} bản ghi</span>
@@ -488,9 +523,12 @@ export default function LeaveAndRequestsView({ currentUser }: { currentUser: any
           </table>
         </div>
       </div>
+      )}
 
       {/* Leave Requests Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+      {subTab === 'LIST' && (
+      <div className="space-y-5">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200">
           <h3 className="text-sm font-bold text-slate-900">Danh Sách Đơn Xin Nghỉ & Đề Xuất</h3>
         </div>
@@ -612,6 +650,8 @@ export default function LeaveAndRequestsView({ currentUser }: { currentUser: any
           </table>
         </div>
       </div>
+      </div>
+      )}
     </div>
   );
 }
