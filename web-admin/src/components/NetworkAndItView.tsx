@@ -49,6 +49,7 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
 
   const isItOrAdmin = ['IT_HELPDESK', 'SUPER_ADMIN'].includes(currentUser.role);
   const canViewAssets = ['IT_HELPDESK', 'HR', 'SUPER_ADMIN'].includes(currentUser.role);
+  const canRequestNewUser = ['LEADER', 'HR'].includes(currentUser.role);
 
   const load = async () => {
     apiFetch('/api/devices/tickets')
@@ -610,7 +611,9 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white font-semibold"
               >
                 <option value="HARDWARE_NETWORK">🔧 Báo hỏng / Mạng LAN / Máy in</option>
-                <option value="CREATE_USER">👤 Xin cấp tài khoản / User NV mới</option>
+                {canRequestNewUser && (
+                  <option value="CREATE_USER">👤 Xin cấp tài khoản / User NV mới</option>
+                )}
                 <option value="DEVICE_REQUEST">💻 Xin cấp / Đổi thiết bị (Laptop, PC)</option>
                 <option value="SOFTWARE_ACCESS">⚙️ Cài đặt phần mềm / Cấp quyền</option>
               </select>
