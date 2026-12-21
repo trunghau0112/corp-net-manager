@@ -89,7 +89,16 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
     const socket = io(url, { auth: { token }, transports });
     socketRef.current = socket;
 
+    socket.on('connect', () => {
+      if (activeRoomIdRef.current) {
+        socket.emit('join_room', { roomId: activeRoomIdRef.current });
+      }
+    });
+
     socket.on('new_message', (msg: any) => {
+      setRooms((prev) =>
+        prev.map((r) => (r.id === msg.roomId ? { ...r, messages: [msg] } : r)),
+      );
       if (msg.roomId === activeRoomIdRef.current) {
         setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
         setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
@@ -120,12 +129,19 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
     }
   }, [activeRoom?.id]);
 
+  const appendSentMessage = (msg: any) => {
+    if (!msg?.id) return;
+    setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+    setRooms((prev) => prev.map((r) => (r.id === msg.roomId ? { ...r, messages: [msg] } : r)));
+    setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
+  };
+
   const sendText = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!input.trim() || !activeRoom) return;
     setChatErr('');
     try {
-      await apiFetch(`/api/chat/rooms/${activeRoom.id}/messages`, {
+      const msg = await apiFetch(`/api/chat/rooms/${activeRoom.id}/messages`, {
         method: 'POST',
         body: JSON.stringify({
           content: input.trim(),
@@ -133,6 +149,7 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
           replyToId: replyTo?.id,
         }),
       });
+      appendSentMessage(msg);
       setInput('');
       setReplyTo(null);
     } catch (e: any) {
@@ -145,13 +162,14 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
     setShowStickers(false);
     setChatErr('');
     try {
-      await apiFetch(`/api/chat/rooms/${activeRoom.id}/messages`, {
+      const msg = await apiFetch(`/api/chat/rooms/${activeRoom.id}/messages`, {
         method: 'POST',
         body: JSON.stringify({
           content: JSON.stringify(stk),
           messageType: 'STICKER',
         }),
       });
+      appendSentMessage(msg);
     } catch (e: any) {
       setChatErr(e.message || 'Không thể gửi sticker');
     }
@@ -169,7 +187,7 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
       fd.append('file', file);
       const uploaded = await apiFetch('/api/chat/upload', { method: 'POST', body: fd });
       const isImage = file.type.startsWith('image/');
-      await apiFetch(`/api/chat/rooms/${activeRoom.id}/messages`, {
+      const msg = await apiFetch(`/api/chat/rooms/${activeRoom.id}/messages`, {
         method: 'POST',
         body: JSON.stringify({
           content: isImage ? '[Hình ảnh]' : `[Tệp] ${uploaded.originalName}`,
@@ -178,6 +196,7 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
           attachmentName: uploaded.originalName,
         }),
       });
+      appendSentMessage(msg);
     } catch (err: any) {
       setChatErr(err.message || 'Tải tệp lên thất bại');
     } finally {

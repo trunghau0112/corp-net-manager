@@ -36,6 +36,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         client.data.userId = userId;
         client.join(`user:${userId}`);
 
+        // Auto-join all chat rooms this user belongs to so messages arrive immediately
+        const memberships = await this.prisma.chatMember.findMany({
+          where: { userId },
+          select: { roomId: true },
+        });
+        for (const m of memberships) {
+          client.join(`room:${m.roomId}`);
+        }
+
         if (!this.onlineSockets.has(userId)) {
           this.onlineSockets.set(userId, new Set());
         }
