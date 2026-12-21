@@ -6,16 +6,42 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
+import * as os from 'os';
 import { PrismaService } from '../prisma/prisma.service';
 
-let cachedOfficePublicIp: string | null = null;
+let cachedOfficePublicIpv4: string | null = null;
+let cachedOfficePublicIpv6Prefix: string | null = null;
+
+function getIpv6Prefix64(ip: string): string | null {
+  if (!ip.includes(':')) return null;
+  const parts = ip.split(':');
+  return parts.length >= 4 ? parts.slice(0, 4).join(':') + ':' : null;
+}
+
 (async () => {
   try {
-    const res = await fetch('https://api.ipify.org?format=text');
-    if (res.ok) {
-      cachedOfficePublicIp = (await res.text()).trim();
+    const res4 = await fetch('https://api.ipify.org?format=text');
+    if (res4.ok) cachedOfficePublicIpv4 = (await res4.text()).trim();
+  } catch {}
+  try {
+    const res6 = await fetch('https://api64.ipify.org?format=text');
+    if (res6.ok) {
+      const ip6 = (await res6.text()).trim();
+      cachedOfficePublicIpv6Prefix = getIpv6Prefix64(ip6);
     }
   } catch {}
+  if (!cachedOfficePublicIpv6Prefix) {
+    const ifaces = os.networkInterfaces();
+    for (const list of Object.values(ifaces)) {
+      for (const net of list || []) {
+        if (net.family === 'IPv6' && !net.internal && !net.address.startsWith('fe80')) {
+          cachedOfficePublicIpv6Prefix = getIpv6Prefix64(net.address);
+          if (cachedOfficePublicIpv6Prefix) break;
+        }
+      }
+      if (cachedOfficePublicIpv6Prefix) break;
+    }
+  }
 })();
 
 export function getClientIp(req: any): string {
@@ -32,7 +58,10 @@ export function getClientIp(req: any): string {
 
 export function isLanIp(ip: string): boolean {
   const cleanIp = ip.replace(/^::ffff:/, '');
-  if (cachedOfficePublicIp && cleanIp === cachedOfficePublicIp) {
+  if (cachedOfficePublicIpv4 && cleanIp === cachedOfficePublicIpv4) {
+    return true;
+  }
+  if (cachedOfficePublicIpv6Prefix && cleanIp.startsWith(cachedOfficePublicIpv6Prefix)) {
     return true;
   }
   const prefixes = (process.env.LAN_SUBNET_PREFIXES || '127.0.0.1,::1,192.168.,10.,172.16.')
