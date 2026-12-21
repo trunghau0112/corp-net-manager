@@ -2,6 +2,7 @@ import {
   ConnectedSocket,
   MessageBody,
   OnGatewayConnection,
+  OnGatewayDisconnect,
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
@@ -9,15 +10,21 @@ import {
 import { Server, Socket } from 'socket.io';
 import * as jwt from 'jsonwebtoken';
 import { ChatService } from './chat.service';
+import { PrismaService } from '../prisma/prisma.service';
 
 @WebSocketGateway({ cors: { origin: '*' } })
-export class ChatGateway implements OnGatewayConnection {
+export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
 
-  constructor(private chatService: ChatService) {}
+  private onlineSockets = new Map<string, Set<string>>();
 
-  handleConnection(client: Socket) {
+  constructor(
+    private chatService: ChatService,
+    private prisma: PrismaService,
+  ) {}
+
+  async handleConnection(client: Socket) {
     const token = client.handshake.auth?.token;
     if (token) {
       try {
@@ -25,10 +32,38 @@ export class ChatGateway implements OnGatewayConnection {
           token,
           process.env.JWT_SECRET || 'lan_hr_super_secret_key_change_in_prod',
         );
-        client.data.userId = payload.sub;
-        client.join(`user:${payload.sub}`);
+        const userId = payload.sub;
+        client.data.userId = userId;
+        client.join(`user:${userId}`);
+
+        if (!this.onlineSockets.has(userId)) {
+          this.onlineSockets.set(userId, new Set());
+        }
+        this.onlineSockets.get(userId)!.add(client.id);
+
+        const user = await this.prisma.user.findUnique({ where: { id: userId } });
+        if (user && user.workStatus === 'OFFLINE') {
+          await this.prisma.user.update({ where: { id: userId }, data: { workStatus: 'ONLINE' } });
+          this.server.emit('user_status_changed', { userId, workStatus: 'ONLINE' });
+        }
       } catch {
         // Ignore invalid token on socket
+      }
+    }
+  }
+
+  async handleDisconnect(client: Socket) {
+    const userId = client.data.userId;
+    if (!userId) return;
+    const set = this.onlineSockets.get(userId);
+    if (set) {
+      set.delete(client.id);
+      if (set.size === 0) {
+        this.onlineSockets.delete(userId);
+        await this.prisma.user
+          .update({ where: { id: userId }, data: { workStatus: 'OFFLINE' } })
+          .catch(() => {});
+        this.server.emit('user_status_changed', { userId, workStatus: 'OFFLINE' });
       }
     }
   }

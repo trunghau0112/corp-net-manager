@@ -89,6 +89,17 @@ export class HrService {
       },
       include: { department: true },
     });
+
+    // Auto-add new user to "Toàn Công Ty" chat room
+    const generalRoom = await this.prisma.chatRoom.findFirst({ where: { name: 'Toàn Công Ty' } });
+    if (generalRoom) {
+      await this.prisma.chatMember.upsert({
+        where: { roomId_userId: { roomId: generalRoom.id, userId: user.id } },
+        update: {},
+        create: { roomId: generalRoom.id, userId: user.id, role: 'MEMBER' },
+      });
+    }
+
     const { passwordHash: _, ...safe } = user;
     return safe;
   }

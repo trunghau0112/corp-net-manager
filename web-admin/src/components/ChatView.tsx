@@ -84,6 +84,10 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
       setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
     });
 
+    socket.on('user_status_changed', ({ userId, workStatus: ws }: { userId: string; workStatus: string }) => {
+      setAllUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, workStatus: ws } : u)));
+    });
+
     return () => {
       socket.disconnect();
     };
@@ -236,7 +240,17 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-semibold text-slate-900 truncate">{getRoomTitle(r)}</div>
                 <div className="text-[11px] text-slate-500 truncate mt-0.5">
-                  {r.messages?.[0]?.content || 'Chưa có tin nhắn'}
+                  {(() => {
+                    const last = r.messages?.[0];
+                    if (!last) return 'Chưa có tin nhắn';
+                    if (last.messageType === 'STICKER' && !last.isRecalled) {
+                      try {
+                        const s = JSON.parse(last.content);
+                        return `[Sticker] ${s.label || ''}`;
+                      } catch {}
+                    }
+                    return last.content;
+                  })()}
                 </div>
               </div>
             </button>
@@ -254,7 +268,15 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
                 className="w-full text-left px-3.5 py-2 flex items-center justify-between hover:bg-slate-100 text-xs"
               >
                 <span className="font-medium text-slate-700 truncate">{u.fullName}</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                    u.workStatus === 'ONLINE'
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : u.workStatus === 'OFFLINE'
+                      ? 'bg-slate-100 text-slate-400'
+                      : 'bg-amber-100 text-amber-700'
+                  }`}
+                >
                   {u.workStatus}
                 </span>
               </button>

@@ -67,7 +67,7 @@ async function main() {
       departmentId: deptIT.id,
       shiftId: mainShift.id,
       allowExternalAccess: true,
-      workStatus: 'ONLINE',
+      workStatus: 'OFFLINE',
     },
   });
 
@@ -85,7 +85,7 @@ async function main() {
       departmentId: deptIT.id,
       shiftId: mainShift.id,
       allowExternalAccess: true,
-      workStatus: 'ONLINE',
+      workStatus: 'OFFLINE',
     },
   });
 
@@ -103,7 +103,7 @@ async function main() {
       departmentId: deptHR.id,
       shiftId: mainShift.id,
       allowExternalAccess: true,
-      workStatus: 'ONLINE',
+      workStatus: 'OFFLINE',
     },
   });
 
@@ -121,7 +121,7 @@ async function main() {
       departmentId: deptSale.id,
       shiftId: mainShift.id,
       allowExternalAccess: true,
-      workStatus: 'ONLINE',
+      workStatus: 'OFFLINE',
     },
   });
 
@@ -143,8 +143,8 @@ async function main() {
       role: 'FIELD_SALE',
       departmentId: deptSale.id,
       shiftId: mainShift.id,
-      allowExternalAccess: true,
-      workStatus: 'CLIENT_VISIT',
+      allowExternalAccess: false,
+      workStatus: 'OFFLINE',
     },
   });
 
@@ -161,8 +161,8 @@ async function main() {
       role: 'FIELD_SALE',
       departmentId: deptSale.id,
       shiftId: mainShift.id,
-      allowExternalAccess: true,
-      workStatus: 'ONLINE',
+      allowExternalAccess: false,
+      workStatus: 'OFFLINE',
     },
   });
 
@@ -180,7 +180,7 @@ async function main() {
       departmentId: deptSale.id,
       shiftId: mainShift.id,
       allowExternalAccess: false,
-      workStatus: 'ONLINE',
+      workStatus: 'OFFLINE',
     },
   });
 
