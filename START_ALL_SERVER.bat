@@ -17,13 +17,13 @@ if %errorlevel% neq 0 (
 )
 
 if exist "%USERPROFILE%\.cloudflared\config.yml" (
-    cloudflared tunnel route dns 3c24cf01-2d7c-46d5-8850-60b0572cab27 hr.lambofx.net >nul 2>nul
-    start "LAN-HR Tunnel (hr.lambofx.net)" cmd /k "cloudflared tunnel run 3c24cf01-2d7c-46d5-8850-60b0572cab27"
+    cloudflared tunnel route dns 3c24cf01-2d7c-46d5-8850-60b0572cab27 checkin.lambofx.net >nul 2>nul
+    start "LAN-HR Tunnel (checkin.lambofx.net)" cmd /k "cloudflared tunnel run 3c24cf01-2d7c-46d5-8850-60b0572cab27"
     echo.
     echo ======================================================
     echo  HE THONG DA SAN SANG!
     echo  - LAN Noi bo: http://localhost:3000
-    echo  - HTTPS Mobile/4G: https://hr.lambofx.net
+    echo  - HTTPS Mobile/4G: https://checkin.lambofx.net
     echo ======================================================
 ) else (
     start "LAN-HR Quick Tunnel" cmd /k "cloudflared tunnel --url http://localhost:3000"
