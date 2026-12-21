@@ -8,4 +8,5 @@ contextBridge.exposeInMainWorld('lanHrAgent', {
   getDesktopSource: () => ipcRenderer.invoke('get-desktop-source'),
   askRemoteConsent: (info) => ipcRenderer.invoke('ask-remote-consent', info),
   execRemoteInput: (input) => ipcRenderer.invoke('exec-remote-input', input),
+  onResetToLogin: (cb) => ipcRenderer.on('reset-to-login', () => cb()),
 });

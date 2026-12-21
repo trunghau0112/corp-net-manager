@@ -124,6 +124,16 @@ function openWorkspaceWindow(token) {
     height: 820,
     title: 'LAN-HR Workspace',
   });
+  workspaceWindow.webContents.on('did-navigate', (_e, url) => {
+    if (url.includes('desktopLogout=1')) {
+      workspaceWindow.hide();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('reset-to-login');
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    }
+  });
   workspaceWindow.loadURL(targetUrl);
 }
 

@@ -410,6 +410,19 @@
     };
     document.getElementById('stopRemoteBtn').onclick = () => stopRemoteSession(true);
 
+    window.lanHrAgent.onResetToLogin(() => {
+      stopRemoteSession(false);
+      if (socket) {
+        socket.disconnect();
+        socket = null;
+      }
+      jwtToken = '';
+      document.getElementById('qrView').style.display = 'none';
+      document.getElementById('loginView').style.display = 'block';
+      document.getElementById('password').value = '';
+      document.getElementById('tabQrBtn').click();
+    });
+
     document.getElementById('openForgotBtn').onclick = () => {
       document.getElementById('loginView').style.display = 'none';
       document.getElementById('forgotView').style.display = 'block';

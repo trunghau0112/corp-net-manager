@@ -161,6 +161,9 @@ export default function HomePage() {
   const logout = () => {
     localStorage.removeItem('lan_hr_token');
     setUser(null);
+    if (typeof navigator !== 'undefined' && navigator.userAgent.includes('Electron')) {
+      window.location.href = '/?desktopLogout=1';
+    }
   };
 
   const handleForceChangePassword = async (e: React.FormEvent) => {
