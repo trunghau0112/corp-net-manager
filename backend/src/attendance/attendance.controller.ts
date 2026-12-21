@@ -1,0 +1,115 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  Req,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import * as path from 'path';
+import * as fs from 'fs';
+import { AuthGuard, getClientIp } from '../auth/auth.guard';
+import { AttendanceService } from './attendance.service';
+
+const uploadDir = path.join(process.cwd(), 'uploads', 'sale-visits');
+fs.mkdirSync(uploadDir, { recursive: true });
+
+@UseGuards(AuthGuard)
+@Controller('api/attendance')
+export class AttendanceController {
+  constructor(private attendanceService: AttendanceService) {}
+
+  @Post('pc-checkin')
+  directPcCheckIn(
+    @Body() body: { hardwareUuid: string; hostname: string; macAddresses: string[] },
+    @Req() req: any,
+  ) {
+    return this.attendanceService.directPcCheckIn(req.user, body, getClientIp(req));
+  }
+
+  @Post('qr-challenge')
+  createQrChallenge(
+    @Body() body: { hardwareUuid: string; hostname: string; macAddresses: string[] },
+    @Req() req: any,
+  ) {
+    return this.attendanceService.createQrChallenge(req.user, body, getClientIp(req));
+  }
+
+  @Post('qr-verify')
+  verifyQrChallenge(
+    @Body() body: { token: string; mobileDeviceId?: string },
+    @Req() req: any,
+  ) {
+    return this.attendanceService.verifyQrChallenge(
+      body.token,
+      req.user,
+      body.mobileDeviceId,
+      getClientIp(req),
+    );
+  }
+
+  @Post('checkout')
+  checkOut(@Req() req: any) {
+    return this.attendanceService.checkOut(req.user.id);
+  }
+
+  @Post('logs/:id/confirm')
+  confirmAutoCheckout(@Param('id') id: string, @Req() req: any) {
+    return this.attendanceService.confirmAutoCheckout(id, req.user.id);
+  }
+
+  @Get('logs')
+  listLogs(
+    @Req() req: any,
+    @Query('month') month?: string,
+    @Query('year') year?: string,
+  ) {
+    return this.attendanceService.listAttendanceLogs(
+      req.user,
+      month ? Number(month) : undefined,
+      year ? Number(year) : undefined,
+    );
+  }
+
+  @Post('sale-visit')
+  @UseInterceptors(
+    FileInterceptor('photo', {
+      storage: diskStorage({
+        destination: uploadDir,
+        filename: (_req, file, cb) => {
+          const unique = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
+          cb(null, `${unique}${path.extname(file.originalname || '.jpg')}`);
+        },
+      }),
+    }),
+  )
+  recordSaleVisit(
+    @UploadedFile() file: Express.Multer.File,
+    @Body()
+    body: {
+      clientName: string;
+      note?: string;
+      latitude: number;
+      longitude: number;
+      addressText?: string;
+    },
+    @Req() req: any,
+  ) {
+    const photoPath = file ? `/uploads/sale-visits/${file.filename}` : '';
+    return this.attendanceService.recordSaleVisit(req.user.id, {
+      ...body,
+      photoPath,
+    });
+  }
+
+  @Get('sale-visits')
+  listSaleVisits(@Req() req: any, @Query('date') date?: string) {
+    return this.attendanceService.listSaleVisits(req.user, date);
+  }
+}

@@ -1,0 +1,84 @@
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import * as jwt from 'jsonwebtoken';
+import { PrismaService } from '../prisma/prisma.service';
+
+export function getClientIp(req: any): string {
+  const forwarded = req.headers?.['x-forwarded-for'];
+  if (forwarded) {
+    return String(forwarded).split(',')[0].trim();
+  }
+  return req.ip || req.socket?.remoteAddress || '127.0.0.1';
+}
+
+export function isLanIp(ip: string): boolean {
+  const cleanIp = ip.replace(/^::ffff:/, '');
+  const prefixes = (process.env.LAN_SUBNET_PREFIXES || '127.0.0.1,::1,192.168.,10.,172.16.')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return prefixes.some((p) => cleanIp === p || cleanIp.startsWith(p));
+}
+
+@Injectable()
+export class AuthGuard implements CanActivate {
+  constructor(private prisma: PrismaService) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const req = context.switchToHttp().getRequest();
+    const authHeader = req.headers['authorization'];
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      throw new UnauthorizedException('Chưa đăng nhập');
+    }
+    const token = authHeader.slice(7);
+    let payload: any;
+    try {
+      payload = jwt.verify(token, process.env.JWT_SECRET || 'lan_hr_super_secret_key_change_in_prod');
+    } catch {
+      throw new UnauthorizedException('Phiên đăng nhập đã hết hạn');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      include: { department: true, shift: true },
+    });
+    if (!user || !user.isActive || user.offboardedAt) {
+      throw new UnauthorizedException('Tài khoản đã bị khóa hoặc ngừng hoạt động');
+    }
+
+    const clientIp = getClientIp(req);
+    if (!isLanIp(clientIp) && !user.allowExternalAccess) {
+      throw new ForbiddenException('Tài khoản của bạn chỉ được phép truy cập trong mạng LAN công ty');
+    }
+
+    req.user = user;
+    req.clientIp = clientIp;
+    return true;
+  }
+}
+
+export function Roles(...roles: string[]) {
+  return (target: any, key?: string, descriptor?: PropertyDescriptor) => {
+    Reflect.defineMetadata('roles', roles, descriptor ? descriptor.value : target);
+  };
+}
+
+@Injectable()
+export class RolesGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    const roles: string[] = Reflect.getMetadata('roles', context.getHandler());
+    if (!roles || roles.length === 0) return true;
+    const req = context.switchToHttp().getRequest();
+    if (!req.user) return false;
+    if (req.user.role === 'SUPER_ADMIN') return true;
+    if (!roles.includes(req.user.role)) {
+      throw new ForbiddenException('Bạn không có quyền thực hiện thao tác này');
+    }
+    return true;
+  }
+}

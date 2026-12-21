@@ -1,0 +1,214 @@
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, desktopCapturer, dialog, screen } = require('electron');
+const path = require('path');
+const os = require('os');
+const dgram = require('dgram');
+const { execSync, spawn } = require('child_process');
+const QRCode = require('qrcode');
+
+let SERVER_API = process.env.LAN_HR_API || 'http://127.0.0.1:4000';
+let WEB_URL = process.env.LAN_HR_WEB || 'http://127.0.0.1:3000';
+
+function discoverLanServer(timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    const client = dgram.createSocket('udp4');
+    let done = false;
+    const finish = (res) => {
+      if (done) return;
+      done = true;
+      try { client.close(); } catch {}
+      resolve(res);
+    };
+    client.on('message', (msg) => {
+      try {
+        const data = JSON.parse(msg.toString());
+        if (data.service === 'LAN_HR_SERVER') {
+          SERVER_API = data.apiUrl;
+          WEB_URL = data.webUrl;
+          finish(data);
+        }
+      } catch {}
+    });
+    client.bind(() => {
+      client.setBroadcast(true);
+      const buf = Buffer.from('LAN_HR_DISCOVER');
+      client.send(buf, 0, buf.length, 45454, '255.255.255.255');
+    });
+    setTimeout(() => finish(null), timeoutMs);
+  });
+}
+
+let mainWindow = null;
+let workspaceWindow = null;
+let tray = null;
+let psInputProc = null;
+
+function ensureInputHelper() {
+  if (psInputProc && !psInputProc.killed) return psInputProc;
+  psInputProc = spawn('powershell.exe', ['-NoProfile', '-NoLogo', '-Command', '-'], {
+    stdio: ['pipe', 'ignore', 'ignore'],
+    windowsHide: true,
+  });
+  const initScript = `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(int flags, int dx, int dy, int data, int extraInfo);' -Name Win32Mouse -Namespace Native
+`;
+  psInputProc.stdin.write(initScript + '\n');
+  return psInputProc;
+}
+
+function getHardwareInfo() {
+  const hostname = os.hostname();
+  const ifaces = os.networkInterfaces();
+  const macs = [];
+  for (const name of Object.keys(ifaces)) {
+    for (const net of ifaces[name] || []) {
+      if (!net.internal && net.mac && net.mac !== '00:00:00:00:00:00') {
+        macs.push(net.mac.toUpperCase());
+      }
+    }
+  }
+  let hardwareUuid = hostname;
+  try {
+    const out = execSync(
+      'reg query "HKLM\\SOFTWARE\\Microsoft\\Cryptography" /v MachineGuid',
+      { encoding: 'utf8' },
+    );
+    const match = out.match(/MachineGuid\s+REG_SZ\s+([a-zA-Z0-9-]+)/);
+    if (match) hardwareUuid = match[1];
+  } catch {
+    // Fallback
+  }
+  return {
+    hardwareUuid,
+    hostname,
+    macAddresses: Array.from(new Set(macs)),
+  };
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 480,
+    height: 680,
+    minWidth: 440,
+    minHeight: 580,
+    title: 'LAN-HR Desktop Agent',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  mainWindow.loadFile(path.join(__dirname, 'login.html'));
+
+  mainWindow.on('close', (e) => {
+    if (!app.isQuitting) {
+      e.preventDefault();
+      mainWindow.hide();
+    }
+  });
+}
+
+function openWorkspaceWindow(token) {
+  const targetUrl = token ? `${WEB_URL}/?autoToken=${encodeURIComponent(token)}` : WEB_URL;
+  if (workspaceWindow && !workspaceWindow.isDestroyed()) {
+    workspaceWindow.loadURL(targetUrl);
+    workspaceWindow.show();
+    workspaceWindow.focus();
+    return;
+  }
+  workspaceWindow = new BrowserWindow({
+    width: 1240,
+    height: 820,
+    title: 'LAN-HR Workspace',
+  });
+  workspaceWindow.loadURL(targetUrl);
+}
+
+app.whenReady().then(async () => {
+  if (app.isPackaged) {
+    app.setLoginItemSettings({ openAtLogin: true });
+  }
+  await discoverLanServer();
+
+  createWindow();
+
+  const icon = nativeImage.createEmpty();
+  tray = new Tray(icon);
+  tray.setToolTip('LAN-HR Enterprise Agent');
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Mở LAN-HR Agent (QR & Remote)', click: () => mainWindow?.show() },
+      { label: 'Mở Web Workspace', click: () => openWorkspaceWindow() },
+      { type: 'separator' },
+      {
+        label: 'Thoát hoàn toàn',
+        click: () => {
+          app.isQuitting = true;
+          if (psInputProc) psInputProc.kill();
+          app.quit();
+        },
+      },
+    ]),
+  );
+  tray.on('double-click', () => mainWindow?.show());
+});
+
+ipcMain.handle('get-hardware-info', () => getHardwareInfo());
+ipcMain.handle('get-config', () => ({ serverApi: SERVER_API, webUrl: WEB_URL }));
+ipcMain.handle('make-qr-dataurl', async (_e, text) => QRCode.toDataURL(text, { width: 240, margin: 2 }));
+ipcMain.handle('open-workspace', (_e, token) => openWorkspaceWindow(token));
+
+ipcMain.handle('get-desktop-source', async () => {
+  const sources = await desktopCapturer.getSources({ types: ['screen'] });
+  return sources[0]?.id || null;
+});
+
+ipcMain.handle('ask-remote-consent', async (_e, { itName, ticketTitle }) => {
+  if (mainWindow) {
+    mainWindow.show();
+    mainWindow.focus();
+  }
+  const res = await dialog.showMessageBox(mainWindow, {
+    type: 'question',
+    buttons: ['Đồng ý cho phép', 'Từ chối'],
+    defaultId: 0,
+    cancelId: 1,
+    title: 'Yêu cầu Hỗ trợ IT từ xa',
+    message: `Kỹ thuật viên IT "${itName}" xin quyền xem & điều khiển màn hình máy tính của bạn.`,
+    detail: ticketTitle ? `Liên quan Ticket: ${ticketTitle}` : 'Bạn có thể bấm Ngắt kết nối bất cứ lúc nào.',
+  });
+  return res.response === 0;
+});
+
+ipcMain.handle('exec-remote-input', (_e, input) => {
+  try {
+    const ps = ensureInputHelper();
+    const display = screen.getPrimaryDisplay();
+    const { width, height } = display.size;
+    const scale = display.scaleFactor || 1;
+    const x = Math.round((input.xRatio || 0) * width * scale);
+    const y = Math.round((input.yRatio || 0) * height * scale);
+
+    if (input.type === 'move') {
+      ps.stdin.write(`[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y})\n`);
+    } else if (input.type === 'click') {
+      ps.stdin.write(
+        `[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y}); [Native.Win32Mouse]::mouse_event(0x02,0,0,0,0); [Native.Win32Mouse]::mouse_event(0x04,0,0,0,0)\n`,
+      );
+    } else if (input.type === 'dblclick') {
+      ps.stdin.write(
+        `[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y}); [Native.Win32Mouse]::mouse_event(0x02,0,0,0,0); [Native.Win32Mouse]::mouse_event(0x04,0,0,0,0); [Native.Win32Mouse]::mouse_event(0x02,0,0,0,0); [Native.Win32Mouse]::mouse_event(0x04,0,0,0,0)\n`,
+      );
+    } else if (input.type === 'rightclick') {
+      ps.stdin.write(
+        `[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y}); [Native.Win32Mouse]::mouse_event(0x08,0,0,0,0); [Native.Win32Mouse]::mouse_event(0x10,0,0,0,0)\n`,
+      );
+    } else if (input.type === 'key' && input.key) {
+      const safeKey = String(input.key).replace(/'/g, "''");
+      ps.stdin.write(`[System.Windows.Forms.SendKeys]::SendWait('${safeKey}')\n`);
+    }
+  } catch {
+    // Ignore transient input errors
+  }
+});

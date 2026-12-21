@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>LAN-HR Desktop Agent</title>
+  <style>
+    body { margin: 0; font-family: 'Segoe UI', sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+    .card { width: 410px; background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 26px; box-shadow: 0 20px 40px rgba(0,0,0,0.4); }
+    h1 { margin: 0 0 6px; font-size: 20px; }
+    p { margin: 0 0 16px; font-size: 13px; color: #94a3b8; }
+    label { display: block; font-size: 12px; font-weight: 600; color: #cbd5e1; margin-bottom: 6px; }
+    input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; margin-bottom: 14px; font-size: 14px; }
+    button { width: 100%; padding: 11px; border-radius: 8px; border: none; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; font-size: 14px; }
+    button:hover { background: #1d4ed8; }
+    .meta { margin-top: 14px; padding: 10px; background: #0f172a; border-radius: 8px; font-family: monospace; font-size: 11px; color: #94a3b8; white-space: pre-wrap; }
+    .err { color: #f87171; font-size: 12px; margin-bottom: 10px; }
+    .qr-box { text-align: center; display: none; }
+    .qr-box img { border-radius: 10px; background: #fff; padding: 8px; margin: 12px 0; }
+    .token-box { font-family: monospace; font-size: 11px; word-break: break-all; background: #0f172a; padding: 8px; border-radius: 6px; color: #60a5fa; }
+    .remote-banner { display: none; margin-top: 14px; padding: 12px; border-radius: 10px; background: #7f1d1d; border: 1px solid #ef4444; text-align: center; }
+    .remote-banner button { margin-top: 8px; background: #ef4444; font-size: 12px; padding: 8px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div id="loginView">
+      <h1>LAN-HR Desktop Agent</h1>
+      <p>Đăng nhập tài khoản nội bộ để Check-in ca làm việc</p>
+
+      <div style="display: flex; gap: 6px; margin-bottom: 14px;">
+        <button id="tabPwBtn" type="button" style="flex: 1; padding: 8px; font-size: 12px; background: #2563eb;">Mật khẩu</button>
+        <button id="tabQrBtn" type="button" style="flex: 1; padding: 8px; font-size: 12px; background: #334155;">Quét QR Đăng Nhập</button>
+      </div>
+
+      <div id="pwPane">
+        <div id="err" class="err"></div>
+        <label>Tên đăng nhập / Mã NV</label>
+        <input id="username" placeholder="VD: anhdung, trantrunghau..." />
+        <label>Mật khẩu</label>
+        <input id="password" type="password" placeholder="••••••" />
+        <button id="loginBtn">Đăng nhập & Check-in</button>
+      </div>
+
+      <div id="qrLoginPane" style="display: none; text-align: center;">
+        <p style="margin-bottom: 8px;">Mở App trên điện thoại (Wifi LAN công ty) để quét QR hoặc nhập mã 6 số:</p>
+        <img id="qrLoginImg" style="border-radius: 10px; background: #fff; padding: 6px; width: 190px; height: 190px;" />
+        <div id="qrShortCode" style="margin-top: 10px; font-family: monospace; font-size: 26px; font-weight: 800; letter-spacing: 6px; color: #93c5fd;">------</div>
+        <div style="margin-top: 8px; background: #0f172a; border-radius: 999px; height: 6px; overflow: hidden;">
+          <div id="qrProgressBar" style="height: 100%; width: 100%; background: #3b82f6; transition: width 1s linear;"></div>
+        </div>
+        <div id="qrCountdownText" style="margin-top: 6px; font-size: 11px; color: #94a3b8; font-family: monospace;">Tự động làm mới sau: 60s</div>
+        <div id="qrLoginCode" class="token-box" style="margin-top: 6px; font-size: 10px;">Đang tạo mã QR...</div>
+      </div>
+
+      <button id="openForgotBtn" type="button" style="margin-top: 8px; background: transparent; border: 1px solid #475569; color: #93c5fd; font-size: 12px; padding: 8px;">
+        Quên mật khẩu? Nhắn IT cấp lại
+      </button>
+      <div id="hwMeta" class="meta">Đang đọc thông số phần cứng...</div>
+    </div>
+
+    <div id="forgotView" style="display: none;">
+      <h1>Xin IT Cấp Lại Mật Khẩu</h1>
+      <p>Yêu cầu sẽ gửi kèm tên máy của bạn thẳng tới bảng điều khiển IT/Helpdesk</p>
+      <div id="fpMsg" style="font-size: 12px; margin-bottom: 10px;"></div>
+      <label>Tên đăng nhập / Mã NV</label>
+      <input id="fpUser" placeholder="VD: 80443 hoặc anhdung" />
+      <label>4 số cuối SĐT hoặc 4 số cuối CCCD</label>
+      <input id="fpVerify" placeholder="VD: 0443" />
+      <button id="sendForgotBtn">Gửi yêu cầu cho IT</button>
+      <button id="backLoginBtn" type="button" style="margin-top: 8px; background: #334155;">Quay lại đăng nhập</button>
+    </div>
+
+    <div id="qrView" class="qr-box">
+      <h1 id="statusTitle">✅ Đã Check-in Thành Công!</h1>
+      <p id="statusSub">Bạn đã được ghi nhận có mặt tại văn phòng qua máy tính LAN.</p>
+      <div id="checkinInfo" class="token-box" style="margin-bottom: 14px; color: #34d399;"></div>
+      <button id="enterAppBtn" style="margin-top: 8px; background: #10b981;">Mở Workspace (Chat / Đơn từ / IT Ticket)</button>
+      <button id="showQrBtn" style="margin-top: 8px; background: #334155;">Hiện mã QR (Nếu cần quét điện thoại)</button>
+      <div id="qrSection" style="display: none; margin-top: 12px;">
+        <img id="qrImg" alt="QR Check-in" />
+        <div id="qrToken" class="token-box"></div>
+      </div>
+
+      <div id="remoteBanner" class="remote-banner">
+        <div style="font-size: 12px; font-weight: 700;">🖥️ Đang chia sẻ màn hình & điều khiển cho IT</div>
+        <button id="stopRemoteBtn">Ngắt kết nối IT ngay</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let hwInfo = null;
+    let config = null;
+    let jwtToken = '';
+    let socket = null;
+    let peerConn = null;
+    let localStream = null;
+    let activeRemoteSession = null;
+
+    function loadSocketIoScript(serverApi) {
+      return new Promise((resolve, reject) => {
+        if (window.io) return resolve();
+        const s = document.createElement('script');
+        s.src = `${serverApi}/socket.io/socket.io.js`;
+        s.onload = resolve;
+        s.onerror = reject;
+        document.head.appendChild(s);
+      });
+    }
+
+    function stopRemoteSession(notifyOther = true) {
+      if (notifyOther && socket && activeRemoteSession) {
+        socket.emit('remote_stop', {
+          toUserId: activeRemoteSession.itUserId,
+          toAgent: false,
+          sessionId: activeRemoteSession.sessionId,
+        });
+      }
+      if (peerConn) {
+        peerConn.close();
+        peerConn = null;
+      }
+      if (localStream) {
+        localStream.getTracks().forEach((t) => t.stop());
+        localStream = null;
+      }
+      activeRemoteSession = null;
+      document.getElementById('remoteBanner').style.display = 'none';
+    }
+
+    async function setupRemoteAgentSocket() {
+      await loadSocketIoScript(config.serverApi);
+      socket = window.io(config.serverApi, { auth: { token: jwtToken } });
+      socket.on('connect', () => {
+        socket.emit('remote_register_agent');
+      });
+
+      socket.on('remote_request', async (data) => {
+        const accepted = await window.lanHrAgent.askRemoteConsent({
+          itName: data.itName,
+          ticketTitle: data.ticketTitle,
+        });
+        socket.emit('remote_consent', {
+          itUserId: data.itUserId,
+          sessionId: data.sessionId,
+          accepted,
+        });
+        if (!accepted) return;
+
+        activeRemoteSession = data;
+        document.getElementById('remoteBanner').style.display = 'block';
+
+        const sourceId = await window.lanHrAgent.getDesktopSource();
+        localStream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            mandatory: {
+              chromeMediaSource: 'desktop',
+              chromeMediaSourceId: sourceId,
+              maxWidth: 1920,
+              maxHeight: 1080,
+              maxFrameRate: 20,
+            },
+          },
+        });
+
+        peerConn = new RTCPeerConnection({ iceServers: [] });
+        localStream.getTracks().forEach((track) => peerConn.addTrack(track, localStream));
+
+        peerConn.onicecandidate = (e) => {
+          if (e.candidate) {
+            socket.emit('remote_signal', {
+              toUserId: data.itUserId,
+              toAgent: false,
+              sessionId: data.sessionId,
+              signal: { type: 'ice', candidate: e.candidate },
+            });
+          }
+        };
+
+        const offer = await peerConn.createOffer();
+        await peerConn.setLocalDescription(offer);
+        socket.emit('remote_signal', {
+          toUserId: data.itUserId,
+          toAgent: false,
+          sessionId: data.sessionId,
+          signal: { type: 'offer', sdp: offer },
+        });
+      });
+
+      socket.on('remote_signal', async ({ signal }) => {
+        if (!peerConn) return;
+        if (signal.type === 'answer') {
+          await peerConn.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+        } else if (signal.type === 'ice' && signal.candidate) {
+          await peerConn.addIceCandidate(new RTCIceCandidate(signal.candidate));
+        }
+      });
+
+      socket.on('remote_input', ({ input }) => {
+        if (activeRemoteSession) {
+          window.lanHrAgent.execRemoteInput(input);
+        }
+      });
+
+      socket.on('remote_stop', () => stopRemoteSession(false));
+    }
+
+    (async () => {
+      hwInfo = await window.lanHrAgent.getHardwareInfo();
+      config = await window.lanHrAgent.getConfig();
+      document.getElementById('hwMeta').innerText =
+        `Host: ${hwInfo.hostname}\nUUID: ${hwInfo.hardwareUuid}\nMACs: ${hwInfo.macAddresses.join(', ')}`;
+    })();
+
+    async function doDirectPcCheckin(userObj) {
+      const res = await fetch(`${config.serverApi}/api/attendance/pc-checkin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwtToken}` },
+        body: JSON.stringify(hwInfo),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Lỗi Check-in PC');
+      const timeStr = new Date(data.log.checkInAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      document.getElementById('checkinInfo').innerText =
+        `NV: ${userObj.fullName} (${userObj.employeeCode})\nGiờ vào: ${timeStr} | Máy: ${hwInfo.hostname}`;
+    }
+
+    async function requestQr() {
+      const res = await fetch(`${config.serverApi}/api/attendance/qr-challenge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwtToken}` },
+        body: JSON.stringify(hwInfo),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Lỗi tạo QR');
+      document.getElementById('qrImg').src = await window.lanHrAgent.makeQrDataUrl(data.qrToken);
+      document.getElementById('qrToken').innerText = data.qrToken;
+      document.getElementById('qrSection').style.display = 'block';
+    }
+
+    document.getElementById('loginBtn').onclick = async () => {
+      const errEl = document.getElementById('err');
+      errEl.innerText = '';
+      try {
+        const res = await fetch(`${config.serverApi}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: document.getElementById('username').value,
+            password: document.getElementById('password').value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Đăng nhập thất bại');
+        jwtToken = data.token;
+        await setupRemoteAgentSocket();
+        try {
+          await doDirectPcCheckin(data.user);
+          document.getElementById('statusSub').innerText = 'Đang tự động mở Workspace trong 1.5 giây...';
+          setTimeout(() => window.lanHrAgent.openWorkspace(jwtToken), 1500);
+        } catch (ciErr) {
+          document.getElementById('statusTitle').innerText = '⚠️ Chú ý Check-in';
+          document.getElementById('checkinInfo').innerText = ciErr.message;
+        }
+        document.getElementById('loginView').style.display = 'none';
+        document.getElementById('qrView').style.display = 'block';
+      } catch (e) {
+        errEl.innerText = e.message;
+      }
+    };
+
+    document.getElementById('showQrBtn').onclick = () => requestQr().catch((e) => alert(e.message));
+    document.getElementById('enterAppBtn').onclick = () => window.lanHrAgent.openWorkspace(jwtToken);
+    document.getElementById('stopRemoteBtn').onclick = () => stopRemoteSession(true);
+
+    document.getElementById('openForgotBtn').onclick = () => {
+      document.getElementById('loginView').style.display = 'none';
+      document.getElementById('forgotView').style.display = 'block';
+    };
+
+    let qrRefreshTimer = null;
+    let qrPollTimer = null;
+    let qrCountdownSec = 60;
+    let watchSock = null;
+    let qrHandled = false;
+
+    async function completeQrLogin(token, user) {
+      if (qrHandled) return;
+      qrHandled = true;
+      clearInterval(qrRefreshTimer);
+      clearInterval(qrPollTimer);
+      if (watchSock) watchSock.disconnect();
+      jwtToken = token;
+      await setupRemoteAgentSocket();
+      document.getElementById('checkinInfo').innerText =
+        `NV: ${user.fullName} (${user.employeeCode})\nĐăng nhập QR thành công | Máy: ${hwInfo.hostname}`;
+      document.getElementById('statusSub').innerText = 'Đang tự động mở Workspace trong 1.5 giây...';
+      document.getElementById('loginView').style.display = 'none';
+      document.getElementById('qrView').style.display = 'block';
+      setTimeout(() => window.lanHrAgent.openWorkspace(jwtToken), 1500);
+    }
+
+    async function startZaloQrLogin() {
+      try {
+        qrHandled = false;
+        clearInterval(qrPollTimer);
+        await loadSocketIoScript(config.serverApi);
+        const res = await fetch(`${config.serverApi}/api/auth/qr-login/init`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(hwInfo),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Lỗi tạo QR');
+        document.getElementById('qrLoginImg').src = await window.lanHrAgent.makeQrDataUrl(data.sessionToken);
+        document.getElementById('qrShortCode').innerText = data.shortCode || '------';
+        document.getElementById('qrLoginCode').innerText = data.sessionToken;
+
+        qrCountdownSec = 60;
+        document.getElementById('qrCountdownText').innerText = 'Tự động làm mới sau: 60s';
+        document.getElementById('qrProgressBar').style.width = '100%';
+
+        if (watchSock) watchSock.disconnect();
+        watchSock = window.io(config.serverApi);
+        watchSock.on('connect', () => {
+          watchSock.emit('qr_login_watch', { sessionToken: data.sessionToken });
+        });
+        watchSock.on('qr_login_approved', ({ token, user }) => {
+          completeQrLogin(token, user);
+        });
+
+        // Backup 1.5s poll so PC logs in even if Socket.IO room join raced
+        qrPollTimer = setInterval(async () => {
+          try {
+            const pr = await fetch(
+              `${config.serverApi}/api/auth/qr-login/poll?token=${encodeURIComponent(data.sessionToken)}`,
+            );
+            const pd = await pr.json();
+            if (pd.approved) {
+              completeQrLogin(pd.token, pd.user);
+            }
+          } catch {}
+        }, 1500);
+      } catch (e) {
+        document.getElementById('qrLoginCode').innerText = e.message;
+      }
+    }
+
+    document.getElementById('tabPwBtn').onclick = () => {
+      clearInterval(qrRefreshTimer);
+      clearInterval(qrPollTimer);
+      if (watchSock) watchSock.disconnect();
+      document.getElementById('pwPane').style.display = 'block';
+      document.getElementById('qrLoginPane').style.display = 'none';
+      document.getElementById('tabPwBtn').style.background = '#2563eb';
+      document.getElementById('tabQrBtn').style.background = '#334155';
+    };
+
+    document.getElementById('tabQrBtn').onclick = () => {
+      document.getElementById('pwPane').style.display = 'none';
+      document.getElementById('qrLoginPane').style.display = 'block';
+      document.getElementById('tabQrBtn').style.background = '#2563eb';
+      document.getElementById('tabPwBtn').style.background = '#334155';
+      startZaloQrLogin();
+      clearInterval(qrRefreshTimer);
+      qrRefreshTimer = setInterval(() => {
+        qrCountdownSec -= 1;
+        if (qrCountdownSec <= 0) {
+          startZaloQrLogin();
+        } else {
+          document.getElementById('qrCountdownText').innerText = `Tự động làm mới sau: ${qrCountdownSec}s`;
+          document.getElementById('qrProgressBar').style.width = `${Math.round((qrCountdownSec / 60) * 100)}%`;
+        }
+      }, 1000);
+    };
+    document.getElementById('backLoginBtn').onclick = () => {
+      document.getElementById('forgotView').style.display = 'none';
+      document.getElementById('loginView').style.display = 'block';
+    };
+    document.getElementById('sendForgotBtn').onclick = async () => {
+      const msgEl = document.getElementById('fpMsg');
+      msgEl.style.color = '#94a3b8';
+      msgEl.innerText = 'Đang gửi...';
+      try {
+        const res = await fetch(`${config.serverApi}/api/auth/forgot-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: document.getElementById('fpUser').value,
+            verificationInfo: document.getElementById('fpVerify').value,
+            hostname: hwInfo.hostname,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Gửi yêu cầu thất bại');
+        msgEl.style.color = '#34d399';
+        msgEl.innerText = data.message;
+      } catch (e) {
+        msgEl.style.color = '#f87171';
+        msgEl.innerText = e.message;
+      }
+    };
+  </script>
+</body>
+</html>

@@ -1,0 +1,601 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
+import * as XLSX from 'xlsx';
+import { PrismaService } from '../prisma/prisma.service';
+
+@Injectable()
+export class HrService {
+  constructor(private prisma: PrismaService) {}
+
+  async listDepartments() {
+    return this.prisma.department.findMany({
+      include: { _count: { select: { users: true } } },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  async createDepartment(dto: { name: string; code: string; leaderId?: string }) {
+    return this.prisma.department.create({ data: dto });
+  }
+
+  async listUsers(currentUser: any, filters?: { departmentId?: string; search?: string; activeOnly?: boolean }) {
+    const where: any = {};
+    if (currentUser.role === 'LEADER') {
+      where.departmentId = currentUser.departmentId;
+    } else if (filters?.departmentId) {
+      where.departmentId = filters.departmentId;
+    }
+    if (filters?.activeOnly !== false) {
+      where.isActive = true;
+    }
+    if (filters?.search) {
+      where.OR = [
+        { fullName: { contains: filters.search } },
+        { employeeCode: { contains: filters.search } },
+        { username: { contains: filters.search } },
+      ];
+    }
+
+    const users = await this.prisma.user.findMany({
+      where,
+      include: {
+        department: true,
+        shift: true,
+        leaveQuotas: true,
+        devices: { select: { id: true, hostname: true, lastIp: true, isLocked: true, lastSeenAt: true } },
+      },
+      orderBy: { employeeCode: 'asc' },
+    });
+
+    return users.map(({ passwordHash, ...u }) => {
+      const now = new Date();
+      const validQuotas = u.leaveQuotas.filter((q) => !q.expiresAt || q.expiresAt >= now);
+      const remainingLeaveDays = validQuotas.reduce((acc, q) => acc + Math.max(0, q.totalDays - q.usedDays), 0);
+      return { ...u, remainingLeaveDays };
+    });
+  }
+
+  async createUser(dto: {
+    employeeCode: string;
+    username: string;
+    password?: string;
+    fullName: string;
+    phone?: string;
+    cccdLast4?: string;
+    role: string;
+    departmentId?: string;
+    shiftId?: string;
+    allowExternalAccess?: boolean;
+  }) {
+    const passwordHash = await bcrypt.hash(dto.password || '123456', 10);
+    const user = await this.prisma.user.create({
+      data: {
+        employeeCode: dto.employeeCode.trim(),
+        username: dto.username.trim().toLowerCase(),
+        passwordHash,
+        fullName: dto.fullName.trim(),
+        phone: dto.phone,
+        cccdLast4: dto.cccdLast4,
+        role: dto.role,
+        departmentId: dto.departmentId || null,
+        shiftId: dto.shiftId || 'shift-main',
+        allowExternalAccess: dto.allowExternalAccess ?? (dto.role === 'SUPER_ADMIN'),
+        mustChangePassword: true,
+      },
+      include: { department: true },
+    });
+    const { passwordHash: _, ...safe } = user;
+    return safe;
+  }
+
+  async updateUser(id: string, dto: any) {
+    const data: any = { ...dto };
+    delete data.password;
+    delete data.passwordHash;
+    const updated = await this.prisma.user.update({
+      where: { id },
+      data,
+      include: { department: true },
+    });
+    const { passwordHash, ...safe } = updated;
+    return safe;
+  }
+
+  async offboardUser(id: string, actorId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      include: { assets: true, devices: true },
+    });
+    if (!user) throw new NotFoundException('Không tìm thấy nhân viên');
+
+    await this.prisma.user.update({
+      where: { id },
+      data: {
+        isActive: false,
+        offboardedAt: new Date(),
+        workStatus: 'OFFLINE',
+        allowExternalAccess: false,
+      },
+    });
+    await this.prisma.device.updateMany({
+      where: { userId: id },
+      data: { isLocked: true },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId,
+        action: 'OFFBOARD_USER',
+        targetType: 'USER',
+        targetId: id,
+        detailsJson: JSON.stringify({ assetsToReclaim: user.assets.map((a) => a.code) }),
+      },
+    });
+
+    return {
+      success: true,
+      message: `Đã khóa tài khoản & thiết bị của ${user.fullName}`,
+      assetsToReclaim: user.assets,
+    };
+  }
+
+  async grantLeaveQuota(dto: {
+    userIds: string[];
+    totalDays: number;
+    expiresAt?: string;
+    note?: string;
+    grantedById: string;
+  }) {
+    if (!dto.userIds?.length || dto.totalDays <= 0) {
+      throw new BadRequestException('Vui lòng chọn nhân viên và số ngày phép hợp lệ');
+    }
+    const created = await Promise.all(
+      dto.userIds.map((userId) =>
+        this.prisma.leaveQuota.create({
+          data: {
+            userId,
+            totalDays: dto.totalDays,
+            usedDays: 0,
+            expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
+            grantedById: dto.grantedById,
+            note: dto.note || 'HR cấp phép',
+          },
+        }),
+      ),
+    );
+    return { count: created.length, items: created };
+  }
+
+  async getLeaveQuotas(currentUser: any) {
+    const where: any = {};
+    if (currentUser.role === 'LEADER') {
+      where.user = { departmentId: currentUser.departmentId };
+    } else if (currentUser.role === 'STAFF' || currentUser.role === 'FIELD_SALE') {
+      where.userId = currentUser.id;
+    }
+    return this.prisma.leaveQuota.findMany({
+      where,
+      include: { user: { select: { id: true, fullName: true, employeeCode: true, department: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  private calculateDays(category: string, startDate: string, endDate: string): number {
+    if (category.endsWith('_MORNING') || category.endsWith('_AFTERNOON')) {
+      return 0.5;
+    }
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    const diff = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+    return Math.max(1, diff);
+  }
+
+  async createLeaveRequest(
+    userId: string,
+    dto: { category: string; startDate: string; endDate: string; reason: string },
+  ) {
+    const daysCount = this.calculateDays(dto.category, dto.startDate, dto.endDate);
+    const isPaid = dto.category.startsWith('PAID_');
+    if (isPaid) {
+      const quotas = await this.prisma.leaveQuota.findMany({
+        where: { userId, OR: [{ expiresAt: null }, { expiresAt: { gte: new Date() } }] },
+      });
+      const remaining = quotas.reduce((sum, q) => sum + Math.max(0, q.totalDays - q.usedDays), 0);
+      if (remaining < daysCount) {
+        throw new BadRequestException(
+          `Không đủ ngày phép có lương (Còn ${remaining} ngày, yêu cầu ${daysCount} ngày). Vui lòng chọn Nghỉ không phép hoặc liên hệ HR.`,
+        );
+      }
+    }
+
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const initialStatus = user?.role === 'LEADER' ? 'PENDING_HR' : 'PENDING_LEADER';
+
+    return this.prisma.leaveRequest.create({
+      data: {
+        userId,
+        category: dto.category,
+        startDate: dto.startDate,
+        endDate: dto.endDate,
+        daysCount,
+        reason: dto.reason,
+        status: initialStatus,
+      },
+      include: { user: { select: { id: true, fullName: true, employeeCode: true } } },
+    });
+  }
+
+  async listLeaveRequests(currentUser: any) {
+    const where: any = {};
+    if (currentUser.role === 'STAFF' || currentUser.role === 'FIELD_SALE') {
+      where.userId = currentUser.id;
+    } else if (currentUser.role === 'LEADER') {
+      where.user = { departmentId: currentUser.departmentId };
+    }
+    return this.prisma.leaveRequest.findMany({
+      where,
+      include: {
+        user: { select: { id: true, fullName: true, employeeCode: true, department: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async reviewLeaveRequest(
+    id: string,
+    reviewer: any,
+    action: 'APPROVE' | 'REJECT',
+    rejectedReason?: string,
+  ) {
+    const req = await this.prisma.leaveRequest.findUnique({
+      where: { id },
+      include: { user: true },
+    });
+    if (!req) throw new NotFoundException('Không tìm thấy đơn');
+
+    if (action === 'REJECT') {
+      return this.prisma.leaveRequest.update({
+        where: { id },
+        data: { status: 'REJECTED', rejectedReason: rejectedReason || 'Từ chối' },
+      });
+    }
+
+    if (req.status === 'PENDING_LEADER') {
+      if (!['LEADER', 'HR', 'SUPER_ADMIN'].includes(reviewer.role)) {
+        throw new ForbiddenException('Chỉ Leader hoặc HR mới được duyệt');
+      }
+      if (reviewer.role === 'LEADER' && req.user.departmentId !== reviewer.departmentId) {
+        throw new ForbiddenException('Bạn chỉ có thể duyệt cho nhân sự nhóm mình');
+      }
+      // Just-In-Time: Client visit request is approved immediately by Leader & unlocks 4G/5G temporarily
+      if (req.category === 'CLIENT_VISIT_OUT') {
+        await this.prisma.user.update({
+          where: { id: req.userId },
+          data: { allowExternalAccess: true },
+        });
+        return this.prisma.leaveRequest.update({
+          where: { id },
+          data: { status: 'APPROVED', leaderApprovedById: reviewer.id },
+        });
+      }
+      return this.prisma.leaveRequest.update({
+        where: { id },
+        data: { status: 'PENDING_HR', leaderApprovedById: reviewer.id },
+      });
+    }
+
+    if (req.status === 'PENDING_HR') {
+      if (!['HR', 'SUPER_ADMIN'].includes(reviewer.role)) {
+        throw new ForbiddenException('Cần HR duyệt cấp cuối');
+      }
+      // Deduct paid leave quota FIFO by earliest expiry
+      if (req.category.startsWith('PAID_')) {
+        let toDeduct = req.daysCount;
+        const quotas = await this.prisma.leaveQuota.findMany({
+          where: { userId: req.userId, OR: [{ expiresAt: null }, { expiresAt: { gte: new Date() } }] },
+          orderBy: { expiresAt: 'asc' },
+        });
+        for (const q of quotas) {
+          if (toDeduct <= 0) break;
+          const avail = Math.max(0, q.totalDays - q.usedDays);
+          if (avail > 0) {
+            const take = Math.min(avail, toDeduct);
+            await this.prisma.leaveQuota.update({
+              where: { id: q.id },
+              data: { usedDays: q.usedDays + take },
+            });
+            toDeduct -= take;
+          }
+        }
+      }
+      return this.prisma.leaveRequest.update({
+        where: { id },
+        data: { status: 'APPROVED', hrApprovedById: reviewer.id },
+      });
+    }
+
+    throw new BadRequestException('Đơn đã được xử lý trước đó');
+  }
+
+  async createTimeCorrection(
+    userId: string,
+    dto: { targetDate: string; requestedCheckIn?: string; requestedCheckOut?: string; reason: string },
+  ) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const initialStatus = user?.role === 'LEADER' ? 'PENDING_HR' : 'PENDING_LEADER';
+    return this.prisma.timeCorrectionRequest.create({
+      data: {
+        userId,
+        targetDate: dto.targetDate,
+        requestedCheckIn: dto.requestedCheckIn ? new Date(dto.requestedCheckIn) : null,
+        requestedCheckOut: dto.requestedCheckOut ? new Date(dto.requestedCheckOut) : null,
+        reason: dto.reason,
+        status: initialStatus,
+      },
+    });
+  }
+
+  async listTimeCorrections(currentUser: any) {
+    const where: any = {};
+    if (currentUser.role === 'STAFF' || currentUser.role === 'FIELD_SALE') {
+      where.userId = currentUser.id;
+    } else if (currentUser.role === 'LEADER') {
+      where.user = { departmentId: currentUser.departmentId };
+    }
+    return this.prisma.timeCorrectionRequest.findMany({
+      where,
+      include: { user: { select: { id: true, fullName: true, employeeCode: true, department: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async reviewTimeCorrection(
+    id: string,
+    reviewer: any,
+    action: 'APPROVE' | 'REJECT',
+    rejectedReason?: string,
+  ) {
+    const req = await this.prisma.timeCorrectionRequest.findUnique({
+      where: { id },
+      include: { user: true },
+    });
+    if (!req) throw new NotFoundException('Không tìm thấy yêu cầu chỉnh sửa giờ');
+
+    if (action === 'REJECT') {
+      return this.prisma.timeCorrectionRequest.update({
+        where: { id },
+        data: { status: 'REJECTED', rejectedReason: rejectedReason || 'Từ chối' },
+      });
+    }
+
+    if (req.status === 'PENDING_LEADER') {
+      return this.prisma.timeCorrectionRequest.update({
+        where: { id },
+        data: { status: 'PENDING_HR', leaderApprovedById: reviewer.id },
+      });
+    }
+
+    if (req.status === 'PENDING_HR') {
+      if (!['HR', 'SUPER_ADMIN'].includes(reviewer.role)) {
+        throw new ForbiddenException('Cần HR duyệt cấp cuối');
+      }
+      await this.prisma.attendanceLog.upsert({
+        where: { userId_date: { userId: req.userId, date: req.targetDate } },
+        update: {
+          ...(req.requestedCheckIn ? { checkInAt: req.requestedCheckIn } : {}),
+          ...(req.requestedCheckOut ? { checkOutAt: req.requestedCheckOut } : {}),
+          source: 'MANUAL_CORRECTION',
+          needsConfirmation: false,
+        },
+        create: {
+          userId: req.userId,
+          date: req.targetDate,
+          checkInAt: req.requestedCheckIn,
+          checkOutAt: req.requestedCheckOut,
+          source: 'MANUAL_CORRECTION',
+          status: 'PRESENT',
+        },
+      });
+      return this.prisma.timeCorrectionRequest.update({
+        where: { id },
+        data: { status: 'APPROVED', hrApprovedById: reviewer.id },
+      });
+    }
+
+    throw new BadRequestException('Yêu cầu đã được xử lý');
+  }
+
+  async getPayrollSummary(month: number, year: number, departmentId?: string) {
+    const prefix = `${year}-${String(month).padStart(2, '0')}`;
+    const users = await this.prisma.user.findMany({
+      where: {
+        isActive: true,
+        ...(departmentId ? { departmentId } : {}),
+      },
+      include: {
+        department: true,
+        attendanceLogs: { where: { date: { startsWith: prefix } } },
+        leaveRequests: {
+          where: { status: 'APPROVED', startDate: { startsWith: prefix } },
+        },
+      },
+      orderBy: { employeeCode: 'asc' },
+    });
+
+    return users.map((u) => {
+      const workDays = u.attendanceLogs.filter((l) => l.checkInAt).length;
+      const lateMinutes = u.attendanceLogs.reduce((s, l) => s + l.lateMinutes, 0);
+      const paidLeaveDays = u.leaveRequests
+        .filter((l) => l.category.startsWith('PAID_'))
+        .reduce((s, l) => s + l.daysCount, 0);
+      const unpaidLeaveDays = u.leaveRequests
+        .filter((l) => l.category.startsWith('UNPAID_'))
+        .reduce((s, l) => s + l.daysCount, 0);
+      const otCount = u.leaveRequests.filter(
+        (l) => l.category === 'OVERTIME' || l.category === 'WORK_ON_HOLIDAY',
+      ).length;
+
+      return {
+        userId: u.id,
+        employeeCode: u.employeeCode,
+        fullName: u.fullName,
+        department: u.department?.name || '-',
+        role: u.role,
+        workDays,
+        paidLeaveDays,
+        unpaidLeaveDays,
+        totalPaidDays: workDays + paidLeaveDays,
+        lateMinutes,
+        otCount,
+      };
+    });
+  }
+
+  async exportPayrollExcel(month: number, year: number, departmentId?: string): Promise<Buffer> {
+    const rows = await this.getPayrollSummary(month, year, departmentId);
+    const sheetData = rows.map((r) => ({
+      'Mã NV': r.employeeCode,
+      'Họ và Tên': r.fullName,
+      'Phòng ban / Nhóm': r.department,
+      'Chức vụ': r.role,
+      'Ngày công đi làm': r.workDays,
+      'Nghỉ có phép (Ngày)': r.paidLeaveDays,
+      'Nghỉ không phép (Ngày)': r.unpaidLeaveDays,
+      'Tổng công tính lương': r.totalPaidDays,
+      'Tổng phút đi muộn': r.lateMinutes,
+      'Số lần OT / Làm ngày nghỉ': r.otCount,
+    }));
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(sheetData);
+    XLSX.utils.book_append_sheet(wb, ws, `BangCong_${month}_${year}`);
+    return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  }
+
+  async lockPayroll(month: number, year: number, lockedById: string, departmentId?: string) {
+    return this.prisma.payrollLock.create({
+      data: { month, year, lockedById, departmentId: departmentId || null },
+    });
+  }
+
+  async getCompanyDirectory(currentUser: any) {
+    const users = await this.prisma.user.findMany({
+      where: { isActive: true },
+      select: {
+        id: true,
+        employeeCode: true,
+        fullName: true,
+        role: true,
+        departmentId: true,
+        workStatus: true,
+        department: { select: { id: true, name: true } },
+      },
+      orderBy: { fullName: 'asc' },
+    });
+    // Sort same-department (team) members first
+    return users.sort((a, b) => {
+      const aSame = a.departmentId && a.departmentId === currentUser.departmentId ? 0 : 1;
+      const bSame = b.departmentId && b.departmentId === currentUser.departmentId ? 0 : 1;
+      return aSame - bSame;
+    });
+  }
+
+  async createUserCreationRequest(
+    requestedById: string,
+    dto: {
+      fullName: string;
+      phone?: string;
+      role?: string;
+      departmentId?: string;
+      allowExternalAccess?: boolean;
+      note?: string;
+    },
+  ) {
+    return this.prisma.userCreationRequest.create({
+      data: {
+        requestedById,
+        fullName: dto.fullName.trim(),
+        phone: dto.phone,
+        role: dto.role || 'FIELD_SALE',
+        departmentId: dto.departmentId || null,
+        allowExternalAccess: dto.allowExternalAccess ?? true,
+        note: dto.note,
+      },
+    });
+  }
+
+  async listUserCreationRequests(currentUser: any) {
+    const where: any = {};
+    if (currentUser.role === 'LEADER') {
+      where.requestedById = currentUser.id;
+    }
+    return this.prisma.userCreationRequest.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async reviewUserCreationRequest(
+    id: string,
+    reviewerId: string,
+    approve: boolean,
+    employeeCode?: string,
+    username?: string,
+  ) {
+    const req = await this.prisma.userCreationRequest.findUnique({ where: { id } });
+    if (!req || req.status !== 'PENDING') {
+      throw new BadRequestException('Yêu cầu không tồn tại hoặc đã xử lý');
+    }
+    let createdUser = null;
+    let tempPassword: string | null = null;
+    if (approve) {
+      const code = employeeCode || String(Math.floor(80500 + Math.random() * 499));
+      const uname =
+        username ||
+        req.fullName
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '') + code.slice(-2);
+      tempPassword = Math.random().toString(36).slice(-8).toUpperCase();
+      createdUser = await this.createUser({
+        employeeCode: code,
+        username: uname,
+        password: tempPassword,
+        fullName: req.fullName,
+        phone: req.phone || undefined,
+        role: req.role,
+        departmentId: req.departmentId || undefined,
+        allowExternalAccess: req.allowExternalAccess,
+      });
+    }
+    const updated = await this.prisma.userCreationRequest.update({
+      where: { id },
+      data: {
+        status: approve ? 'APPROVED' : 'REJECTED',
+        reviewedById: reviewerId,
+        createdEmployeeCode: createdUser?.employeeCode || null,
+        createdUsername: createdUser?.username || null,
+        initialTempPassword: tempPassword,
+      },
+    });
+    return { request: updated, createdUser, tempPassword };
+  }
+
+  async deleteUserCreationRequest(id: string) {
+    await this.prisma.userCreationRequest.delete({ where: { id } });
+    return { success: true };
+  }
+
+  async unbindMobileDevice(userId: string) {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { mobileDeviceId: null },
+    });
+    return { success: true };
+  }
+}

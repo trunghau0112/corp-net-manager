@@ -1,0 +1,355 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { io } from 'socket.io-client';
+import {
+  MessageSquare,
+  CalendarDays,
+  FileSpreadsheet,
+  MapPin,
+  Users,
+  Shield,
+  LogOut,
+  Menu,
+  Bell,
+} from 'lucide-react';
+import { apiFetch, getApiBase } from '@/lib/api';
+import LoginView from '@/components/LoginView';
+import ChatView from '@/components/ChatView';
+import LeaveAndRequestsView from '@/components/LeaveAndRequestsView';
+import PayrollAndAttendanceView from '@/components/PayrollAndAttendanceView';
+import SaleCheckinView from '@/components/SaleCheckinView';
+import NetworkAndItView from '@/components/NetworkAndItView';
+import StaffManagementView from '@/components/StaffManagementView';
+
+type TabKey = 'chat' | 'leaves' | 'payroll' | 'sale' | 'staff' | 'network';
+
+export default function HomePage() {
+  const [user, setUser] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<TabKey>('chat');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [openTicketCount, setOpenTicketCount] = useState(0);
+  const [toastMsg, setToastMsg] = useState('');
+  const [oldPw, setOldPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [pwErr, setPwErr] = useState('');
+
+  const refreshTicketBadge = () => {
+    apiFetch('/api/devices/tickets')
+      .then((list: any[]) => {
+        setOpenTicketCount(list.filter((t) => t.status === 'OPEN').length);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    refreshTicketBadge();
+    const token = localStorage.getItem('lan_hr_token');
+    const socket = io(getApiBase(), { auth: { token } });
+
+    socket.on('ticket_created', (t: any) => {
+      refreshTicketBadge();
+      if (['IT_HELPDESK', 'SUPER_ADMIN'].includes(user.role)) {
+        setToastMsg(`Ticket mới từ ${t.user?.fullName || 'Nhân viên'}: ${t.title}`);
+        setTimeout(() => setToastMsg(''), 6000);
+      }
+    });
+
+    socket.on('ticket_updated', (t: any) => {
+      refreshTicketBadge();
+      if (t.userId === user.id || ['IT_HELPDESK', 'SUPER_ADMIN'].includes(user.role)) {
+        const assignee = t.assignedTo?.fullName ? ` (${t.assignedTo.fullName} phụ trách)` : '';
+        setToastMsg(`Cập nhật Ticket "${t.title}": ${t.status}${assignee}`);
+        setTimeout(() => setToastMsg(''), 6000);
+      }
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const autoToken = params.get('autoToken');
+    if (autoToken) {
+      localStorage.setItem('lan_hr_token', autoToken);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+    const token = autoToken || localStorage.getItem('lan_hr_token');
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+    apiFetch('/api/auth/me')
+      .then((u) => {
+        setUser(u);
+        if (u.role === 'FIELD_SALE') setActiveTab('sale');
+        else if (u.role === 'IT_HELPDESK') setActiveTab('network');
+        else if (u.role === 'HR') setActiveTab('payroll');
+      })
+      .catch(() => localStorage.removeItem('lan_hr_token'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-300 text-sm">
+        Đang tải hệ thống LAN-HR...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <LoginView
+        onSuccess={(u) => {
+          setUser(u);
+          if (u.role === 'FIELD_SALE') setActiveTab('sale');
+          else if (u.role === 'IT_HELPDESK') setActiveTab('network');
+          else if (u.role === 'HR') setActiveTab('payroll');
+          else setActiveTab('chat');
+        }}
+      />
+    );
+  }
+
+  // Dynamic RBAC Navigation Tabs
+  const navItems: { key: TabKey; label: string; icon: any; roles: string[] }[] = [
+    {
+      key: 'chat',
+      label: 'Chat Nội Bộ',
+      icon: MessageSquare,
+      roles: ['SUPER_ADMIN', 'IT_HELPDESK', 'HR', 'LEADER', 'STAFF', 'FIELD_SALE'],
+    },
+    {
+      key: 'sale',
+      label: 'Check-in Sale / QR',
+      icon: MapPin,
+      roles: ['SUPER_ADMIN', 'LEADER', 'HR', 'FIELD_SALE', 'STAFF'],
+    },
+    {
+      key: 'leaves',
+      label: 'Nghỉ Phép & Sửa Giờ',
+      icon: CalendarDays,
+      roles: ['SUPER_ADMIN', 'IT_HELPDESK', 'HR', 'LEADER', 'STAFF', 'FIELD_SALE'],
+    },
+    {
+      key: 'payroll',
+      label: 'Chấm Công & Lương',
+      icon: FileSpreadsheet,
+      roles: ['SUPER_ADMIN', 'HR', 'LEADER', 'STAFF', 'FIELD_SALE'],
+    },
+    {
+      key: 'staff',
+      label: 'Nhân Sự & Thông Báo',
+      icon: Users,
+      roles: ['SUPER_ADMIN', 'HR', 'LEADER', 'STAFF', 'FIELD_SALE', 'IT_HELPDESK'],
+    },
+    {
+      key: 'network',
+      label: 'Mạng LAN & IT Ticket',
+      icon: Shield,
+      roles: ['SUPER_ADMIN', 'IT_HELPDESK', 'STAFF', 'LEADER', 'HR'],
+    },
+  ];
+
+  const allowedNav = navItems.filter((item) => item.roles.includes(user.role));
+
+  const logout = () => {
+    localStorage.removeItem('lan_hr_token');
+    setUser(null);
+  };
+
+  const handleForceChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwErr('');
+    try {
+      await apiFetch('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ oldPassword: oldPw, newPassword: newPw }),
+      });
+      setUser({ ...user, mustChangePassword: false });
+      setOldPw('');
+      setNewPw('');
+    } catch (err: any) {
+      setPwErr(err.message || 'Không thể đổi mật khẩu');
+    }
+  };
+
+  if (user.mustChangePassword) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+        <form
+          onSubmit={handleForceChangePassword}
+          className="bg-white rounded-xl max-w-md w-full p-6 border border-slate-200 shadow-xl space-y-4"
+        >
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Đổi Mật Khẩu Lần Đầu (Bắt buộc)</h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Tài khoản <b>{user.username}</b> đang sử dụng mật khẩu tạm 1 lần. Vui lòng đổi sang mật khẩu riêng của bạn để tiếp tục.
+            </p>
+          </div>
+          {pwErr && <div className="p-2.5 rounded bg-red-50 text-red-700 text-xs">{pwErr}</div>}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Mật khẩu tạm hiện tại</label>
+            <input
+              type="password"
+              required
+              value={oldPw}
+              onChange={(e) => setOldPw(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Mật khẩu mới (ít nhất 6 ký tự)</label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={newPw}
+              onChange={(e) => setNewPw(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+          </div>
+          <div className="flex justify-between items-center pt-1">
+            <button type="button" onClick={logout} className="text-xs text-slate-500 hover:underline">
+              Đăng xuất
+            </button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold">
+              Xác nhận đổi mật khẩu
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex bg-slate-100">
+      {/* Desktop Sidebar */}
+      <aside className="hidden md:flex w-64 flex-col bg-slate-900 text-slate-200 border-r border-slate-800">
+        <div className="p-5 border-b border-slate-800">
+          <div className="text-xs font-bold uppercase tracking-widest text-blue-400">
+            LAN-HR Enterprise
+          </div>
+          <div className="text-sm font-bold text-white mt-1 truncate">{user.fullName}</div>
+          <div className="text-[11px] text-slate-400 font-mono mt-0.5">
+            {user.employeeCode} · {user.role}
+          </div>
+        </div>
+
+        <nav className="flex-1 p-3 space-y-1">
+          {allowedNav.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.key;
+            return (
+              <button
+                key={item.key}
+                onClick={() => setActiveTab(item.key)}
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition ${
+                  active
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="flex-1 text-left">{item.label}</span>
+                {item.key === 'network' && openTicketCount > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-red-500 text-white tabular-nums">
+                    {openTicketCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="p-3 border-t border-slate-800">
+          <button
+            onClick={logout}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white"
+          >
+            <LogOut className="w-4 h-4" />
+            Đăng xuất
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="h-14 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="md:hidden p-1.5 rounded-lg border border-slate-200"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <h1 className="text-sm font-bold text-slate-900">
+              {allowedNav.find((n) => n.key === activeTab)?.label}
+            </h1>
+          </div>
+          <div className="flex items-center gap-3 text-xs">
+            <span className="hidden sm:inline-block px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-medium">
+              {user.department?.name || 'Toàn công ty'}
+            </span>
+            <button
+              onClick={logout}
+              className="md:hidden text-slate-500 hover:text-red-600 font-semibold"
+            >
+              Thoát
+            </button>
+          </div>
+        </header>
+
+        {/* Mobile Drawer */}
+        {mobileMenuOpen && (
+          <div className="md:hidden bg-slate-900 text-white p-3 space-y-1">
+            {allowedNav.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.key}
+                  onClick={() => {
+                    setActiveTab(item.key);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold ${
+                    activeTab === item.key ? 'bg-blue-600' : 'text-slate-300'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <main className="flex-1 p-4 lg:p-6 overflow-y-auto pb-20 md:pb-6">
+          {toastMsg && (
+            <div
+              onClick={() => {
+                setActiveTab('network');
+                setToastMsg('');
+              }}
+              className="fixed top-4 right-4 z-50 cursor-pointer bg-slate-900 text-white border border-blue-500/40 px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5 text-xs font-semibold max-w-sm"
+            >
+              <Bell className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>{toastMsg}</span>
+            </div>
+          )}
+          {activeTab === 'chat' && <ChatView currentUser={user} />}
+          {activeTab === 'leaves' && <LeaveAndRequestsView currentUser={user} />}
+          {activeTab === 'payroll' && <PayrollAndAttendanceView currentUser={user} />}
+          {activeTab === 'sale' && <SaleCheckinView currentUser={user} />}
+          {activeTab === 'staff' && <StaffManagementView currentUser={user} />}
+          {activeTab === 'network' && <NetworkAndItView currentUser={user} />}
+        </main>
+      </div>
+    </div>
+  );
+}

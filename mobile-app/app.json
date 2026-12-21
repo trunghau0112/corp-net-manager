@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "LAN-HR Mobile",
+    "slug": "lan-hr-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Cho phép LAN-HR dùng Camera để quét QR đăng nhập PC và chụp ảnh Check-in khách hàng."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Cho phép LAN-HR lấy tọa độ GPS khi Sale Check-in gặp khách hàng."
+        }
+      ]
+    ]
+  }
+}

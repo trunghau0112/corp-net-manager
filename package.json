@@ -1,0 +1,20 @@
+{
+  "name": "lan-hr-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LAN-HR Enterprise Suite: Check-in, Jobcan-replacement HR/Leave/Payroll, LAN Device Admin, Zalo-style Chat & Field Sale Check-in",
+  "workspaces": [
+    "shared",
+    "backend",
+    "web-admin",
+    "desktop-agent",
+    "mobile-app"
+  ],
+  "scripts": {
+    "dev:backend": "npm --workspace=backend run start:dev",
+    "dev:web": "npm --workspace=web-admin run dev",
+    "dev:desktop": "npm --workspace=desktop-agent run dev",
+    "build:backend": "npm --workspace=backend run build",
+    "build:web": "npm --workspace=web-admin run build"
+  }
+}

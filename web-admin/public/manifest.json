@@ -1,0 +1,9 @@
+{
+  "name": "LAN-HR Enterprise",
+  "short_name": "LAN-HR",
+  "description": "Hệ thống Quản trị Nhân sự, Chấm công QR, Chat Nội bộ & Sale Check-in",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#1d4ed8"
+}
