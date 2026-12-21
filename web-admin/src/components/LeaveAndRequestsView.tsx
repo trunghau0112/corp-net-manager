@@ -37,6 +37,7 @@ export default function LeaveAndRequestsView({ currentUser }: { currentUser: any
   const [corrections, setCorrections] = useState<any[]>([]);
   const [quotas, setQuotas] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
+  const [departments, setDepartments] = useState<any[]>([]);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
@@ -55,6 +56,8 @@ export default function LeaveAndRequestsView({ currentUser }: { currentUser: any
 
   // HR Grant Quota form
   const [grantUserIds, setGrantUserIds] = useState<string[]>([]);
+  const [grantDeptFilter, setGrantDeptFilter] = useState('');
+  const [grantSearch, setGrantSearch] = useState('');
   const [grantDays, setGrantDays] = useState('1');
   const [grantExpires, setGrantExpires] = useState('2027-03-31');
 
@@ -73,6 +76,7 @@ export default function LeaveAndRequestsView({ currentUser }: { currentUser: any
       setQuotas(q);
       if (isHrOrAdmin) {
         apiFetch('/api/hr/users').then(setUsers).catch(() => {});
+        apiFetch('/api/hr/departments').then(setDepartments).catch(() => {});
       }
     } catch (e: any) {
       setErr(e.message || 'Không thể tải dữ liệu đơn từ');
@@ -290,59 +294,162 @@ export default function LeaveAndRequestsView({ currentUser }: { currentUser: any
       </div>
 
       {/* HR Grant Leave Quota Section */}
-      {isHrOrAdmin && (
-        <form onSubmit={handleGrantQuota} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 shadow-xs">
-          <div className="flex items-center gap-2">
-            <Gift className="w-5 h-5 text-emerald-600" />
-            <h3 className="text-sm font-bold text-slate-900">HR Cấp / Cộng Quỹ Ngày Nghỉ Có Phép (Hàng Loạt)</h3>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-            <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Chọn nhân viên</label>
-              <select
-                multiple
-                value={grantUserIds}
-                onChange={(e) =>
-                  setGrantUserIds(Array.from(e.target.selectedOptions, (opt) => opt.value))
-                }
-                className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs h-24"
-              >
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.employeeCode} — {u.fullName} (Còn {u.remainingLeaveDays} ngày)
-                  </option>
-                ))}
-              </select>
+      {isHrOrAdmin && (() => {
+        const q = grantSearch.trim().toLowerCase();
+        const filteredUsers = users.filter((u) => {
+          if (grantDeptFilter && u.department?.id !== grantDeptFilter && u.departmentId !== grantDeptFilter) {
+            return false;
+          }
+          if (q) {
+            const matchName = String(u.fullName || '').toLowerCase().includes(q);
+            const matchCode = String(u.employeeCode || '').toLowerCase().includes(q);
+            return matchName || matchCode;
+          }
+          return true;
+        });
+
+        const toggleUser = (id: string) => {
+          setGrantUserIds((prev) =>
+            prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+          );
+        };
+
+        const selectAllFiltered = () => {
+          const ids = filteredUsers.map((u) => u.id);
+          setGrantUserIds((prev) => Array.from(new Set([...prev, ...ids])));
+        };
+
+        return (
+          <form onSubmit={handleGrantQuota} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Gift className="w-5 h-5 text-emerald-600" />
+                <h3 className="text-sm font-bold text-slate-900">HR Cấp / Cộng Quỹ Ngày Nghỉ Có Phép (Theo Team / Cá Nhân)</h3>
+              </div>
+              <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
+                Đã chọn: {grantUserIds.length} nhân viên
+              </span>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Số ngày cộng thêm</label>
-              <input
-                type="number"
-                step="0.5"
-                min="0.5"
-                value={grantDays}
-                onChange={(e) => setGrantDays(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums"
-              />
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div className="md:col-span-3 space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={grantDeptFilter}
+                    onChange={(e) => setGrantDeptFilter(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white font-medium"
+                  >
+                    <option value="">Tất cả Team / Phòng ban ({users.length} NV)</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        Team: {d.name} ({d._count?.users ?? 0} NV)
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={grantSearch}
+                    onChange={(e) => setGrantSearch(e.target.value)}
+                    placeholder="Tìm theo Tên hoặc Mã NV (VD: 80032, Duyên)..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                  <span>Hiển thị {filteredUsers.length} nhân sự</span>
+                  <div className="flex gap-3">
+                    <button
+                      type="button"
+                      onClick={selectAllFiltered}
+                      className="text-blue-600 hover:underline font-semibold"
+                    >
+                      Chọn tất cả đang lọc ({filteredUsers.length})
+                    </button>
+                    {grantUserIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setGrantUserIds([])}
+                        className="text-red-600 hover:underline font-semibold"
+                      >
+                        Bỏ chọn hết
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 bg-slate-50/50">
+                  {filteredUsers.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-slate-400">
+                      Không tìm thấy nhân viên phù hợp
+                    </div>
+                  ) : (
+                    filteredUsers.map((u) => {
+                      const checked = grantUserIds.includes(u.id);
+                      return (
+                        <label
+                          key={u.id}
+                          className={`flex items-center justify-between gap-3 px-3 py-2 text-xs cursor-pointer transition ${
+                            checked ? 'bg-emerald-50/80' : 'hover:bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleUser(u.id)}
+                              className="rounded border-slate-300 text-emerald-600"
+                            />
+                            <span className="font-mono font-semibold text-slate-600 shrink-0">{u.employeeCode}</span>
+                            <span className="font-semibold text-slate-900 truncate">{u.fullName}</span>
+                            <span className="px-2 py-0.5 rounded bg-slate-200/70 text-slate-600 text-[10px] truncate">
+                              {u.department?.name || 'Chưa phân team'}
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-semibold text-emerald-700 shrink-0 tabular-nums">
+                            Còn {u.remainingLeaveDays} ngày
+                          </span>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-3 flex flex-col justify-between">
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Số ngày cộng thêm</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0.5"
+                      value={grantDays}
+                      onChange={(e) => setGrantDays(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Thời hạn hiệu lực</label>
+                    <input
+                      type="date"
+                      value={grantExpires}
+                      onChange={(e) => setGrantExpires(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={grantUserIds.length === 0}
+                  className="w-full px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold"
+                >
+                  Cấp ngày phép ({grantUserIds.length})
+                </button>
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Thời hạn hiệu lực</label>
-              <input
-                type="date"
-                value={grantExpires}
-                onChange={(e) => setGrantExpires(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums"
-              />
-            </div>
-          </div>
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
-          >
-            Cấp ngày phép có lương
-          </button>
-        </form>
-      )}
+          </form>
+        );
+      })()}
 
       {/* Leave Quotas Summary */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
