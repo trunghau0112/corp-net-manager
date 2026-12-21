@@ -59,21 +59,23 @@ export default function SaleCheckinView({ currentUser }: { currentUser: any }) {
       const ctx = canvas.getContext('2d')!;
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-      // Draw Anti-Cheat Watermark Bar
+      // Draw Anti-Cheat Watermark Bar (proportional so it's always bold & legible)
       const nowStr = new Date().toLocaleString('vi-VN');
       const gpsStr = coords
         ? `GPS: ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`
         : 'GPS: Đang lấy tọa độ';
-      const barH = 74;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+      const titleSize = Math.max(22, Math.round(canvas.width * 0.034));
+      const subSize = Math.max(18, Math.round(canvas.width * 0.026));
+      const barH = titleSize + subSize + 40;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
       ctx.fillRect(0, canvas.height - barH, canvas.width, barH);
 
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = 'bold 16px sans-serif';
-      ctx.fillText(`${currentUser.fullName} (${currentUser.employeeCode})`, 14, canvas.height - 46);
-      ctx.font = '13px monospace';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold ${titleSize}px sans-serif`;
+      ctx.fillText(`${currentUser.fullName} (${currentUser.employeeCode})`, 20, canvas.height - barH + titleSize + 10);
+      ctx.font = `bold ${subSize}px monospace`;
       ctx.fillStyle = '#93c5fd';
-      ctx.fillText(`${nowStr}  |  ${gpsStr}`, 14, canvas.height - 20);
+      ctx.fillText(`${nowStr}  |  ${gpsStr}`, 20, canvas.height - 16);
 
       canvas.toBlob(
         (blob) => {
@@ -309,7 +311,7 @@ export default function SaleCheckinView({ currentUser }: { currentUser: any }) {
               Chụp ảnh trực tiếp tại điểm hẹn (Tự đóng dấu Ngày/Giờ/GPS)
             </button>
             {previewUrl && (
-              <img src={previewUrl} alt="Watermark preview" className="mt-3 rounded-lg max-h-60 w-full object-cover border border-slate-200" />
+              <img src={previewUrl} alt="Watermark preview" className="mt-3 rounded-lg max-h-72 w-full object-contain bg-slate-900 border border-slate-200" />
             )}
           </div>
 
