@@ -97,9 +97,29 @@ export class ChatService {
     });
   }
 
+  private async attachReplyTo(messages: any[]) {
+    const ids = Array.from(new Set(messages.map((m) => m.replyToId).filter(Boolean) as string[]));
+    if (ids.length === 0) return messages;
+    const refs = await this.prisma.chatMessage.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        content: true,
+        messageType: true,
+        isRecalled: true,
+        sender: { select: { id: true, fullName: true } },
+      },
+    });
+    const map = new Map(refs.map((r) => [r.id, r]));
+    return messages.map((m) => ({
+      ...m,
+      replyTo: m.replyToId ? map.get(m.replyToId) || null : null,
+    }));
+  }
+
   async listMessages(roomId: string, userId: string, query?: string) {
     await this.ensureMember(roomId, userId);
-    return this.prisma.chatMessage.findMany({
+    const msgs = await this.prisma.chatMessage.findMany({
       where: {
         roomId,
         ...(query ? { content: { contains: query }, isRecalled: false } : {}),
@@ -110,6 +130,7 @@ export class ChatService {
       orderBy: { createdAt: 'asc' },
       take: 100,
     });
+    return this.attachReplyTo(msgs);
   }
 
   async sendMessage(
@@ -124,7 +145,7 @@ export class ChatService {
     },
   ) {
     await this.ensureMember(dto.roomId, senderId);
-    return this.prisma.chatMessage.create({
+    const created = await this.prisma.chatMessage.create({
       data: {
         roomId: dto.roomId,
         senderId,
@@ -138,16 +159,20 @@ export class ChatService {
         sender: { select: { id: true, fullName: true, employeeCode: true, role: true } },
       },
     });
+    const [withReply] = await this.attachReplyTo([created]);
+    return withReply;
   }
 
   async recallMessage(messageId: string, userId: string) {
     const msg = await this.prisma.chatMessage.findUnique({ where: { id: messageId } });
     if (!msg || msg.senderId !== userId) throw new NotFoundException('Không thể thu hồi tin nhắn này');
-    return this.prisma.chatMessage.update({
+    const updated = await this.prisma.chatMessage.update({
       where: { id: messageId },
       data: { isRecalled: true, content: 'Tin nhắn đã được thu hồi' },
       include: { sender: { select: { id: true, fullName: true, employeeCode: true, role: true } } },
     });
+    const [withReply] = await this.attachReplyTo([updated]);
+    return withReply;
   }
 
   async toggleReaction(messageId: string, userId: string, emoji: string) {

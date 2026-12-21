@@ -485,6 +485,24 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
                             : 'bg-white text-slate-800 border border-slate-200'
                         }`}
                       >
+                        {m.replyTo && !m.isRecalled && (
+                          <div
+                            className={`mb-1.5 px-2.5 py-1.5 rounded-lg text-[11px] border-l-2 ${
+                              isMe
+                                ? 'bg-blue-700/60 border-blue-200 text-blue-50'
+                                : 'bg-slate-100 border-blue-500 text-slate-600'
+                            }`}
+                          >
+                            <div className="font-bold truncate">{m.replyTo.sender?.fullName || 'Tin nhắn'}</div>
+                            <div className="truncate opacity-90">
+                              {m.replyTo.isRecalled
+                                ? 'Tin nhắn đã được thu hồi'
+                                : m.replyTo.messageType === 'STICKER'
+                                ? '[Sticker]'
+                                : m.replyTo.content}
+                            </div>
+                          </div>
+                        )}
                         {stickerObj ? (
                           <div className="flex flex-col items-center px-3 py-1">
                             <span className="text-4xl">{stickerObj.emoji}</span>
