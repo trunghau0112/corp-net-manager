@@ -1,4 +1,4 @@
-﻿# Chạy script này bằng PowerShell (Run as Administrator) 1 lần trên máy nhân viên
+# Chạy script này bằng PowerShell (Run as Administrator) 1 lần trên máy nhân viên
 # Tác dụng: Tự khởi động LAN-HR Desktop Agent cùng Windows & tự bật lại nếu bị tắt (Watchdog mỗi 1 phút)
 
 param(

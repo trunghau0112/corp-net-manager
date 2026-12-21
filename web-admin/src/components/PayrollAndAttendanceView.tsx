@@ -11,16 +11,22 @@ export default function PayrollAndAttendanceView({ currentUser }: { currentUser:
   const [logs, setLogs] = useState<any[]>([]);
   const [summary, setSummary] = useState<any[]>([]);
   const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
 
   const isHrOrLeader = ['HR', 'LEADER', 'SUPER_ADMIN'].includes(currentUser.role);
   const isHrOrAdmin = ['HR', 'SUPER_ADMIN'].includes(currentUser.role);
 
   const load = async () => {
-    const l = await apiFetch(`/api/attendance/logs?month=${month}&year=${year}`);
-    setLogs(l);
-    if (isHrOrLeader) {
-      const s = await apiFetch(`/api/hr/payroll/summary?month=${month}&year=${year}`);
-      setSummary(s);
+    try {
+      setErr('');
+      const l = await apiFetch(`/api/attendance/logs?month=${month}&year=${year}`);
+      setLogs(l);
+      if (isHrOrLeader) {
+        const s = await apiFetch(`/api/hr/payroll/summary?month=${month}&year=${year}`);
+        setSummary(s);
+      }
+    } catch (e: any) {
+      setErr(e.message || 'Không thể tải dữ liệu chấm công');
     }
   };
 
@@ -29,26 +35,40 @@ export default function PayrollAndAttendanceView({ currentUser }: { currentUser:
   }, [month, year]);
 
   const handleExport = async () => {
-    const token = localStorage.getItem('lan_hr_token');
-    const res = await fetch(
-      `${getApiBase()}/api/hr/payroll/export?month=${month}&year=${year}`,
-      { headers: { Authorization: `Bearer ${token}` } },
-    );
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `BangCong_${month}_${year}.xlsx`;
-    a.click();
-    URL.revokeObjectURL(url);
+    try {
+      setErr('');
+      const token = localStorage.getItem('lan_hr_token');
+      const res = await fetch(
+        `${getApiBase()}/api/hr/payroll/export?month=${month}&year=${year}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({ message: `HTTP ${res.status}` }));
+        throw new Error(errData.message || 'Xuất file thất bại');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `BangCong_${month}_${year}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e: any) {
+      setErr(e.message || 'Không thể xuất file Excel');
+    }
   };
 
   const handleLock = async () => {
-    await apiFetch('/api/hr/payroll/lock', {
-      method: 'POST',
-      body: JSON.stringify({ month, year }),
-    });
-    setMsg(`Đã chốt số bảng công tháng ${month}/${year}!`);
+    try {
+      setErr('');
+      await apiFetch('/api/hr/payroll/lock', {
+        method: 'POST',
+        body: JSON.stringify({ month, year }),
+      });
+      setMsg(`Đã chốt số bảng công tháng ${month}/${year}!`);
+    } catch (e: any) {
+      setErr(e.message || 'Không thể chốt công tháng');
+    }
   };
 
   return (
@@ -98,6 +118,12 @@ export default function PayrollAndAttendanceView({ currentUser }: { currentUser:
           </div>
         )}
       </div>
+
+      {err && (
+        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs">
+          {err}
+        </div>
+      )}
 
       {msg && (
         <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs flex items-center gap-2">

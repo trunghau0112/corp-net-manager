@@ -1,9 +1,16 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class ChatService {
   constructor(private prisma: PrismaService) {}
+
+  private async ensureMember(roomId: string, userId: string) {
+    const m = await this.prisma.chatMember.findUnique({
+      where: { roomId_userId: { roomId, userId } },
+    });
+    if (!m) throw new ForbiddenException('Bạn không thuộc phòng chat này');
+  }
 
   async listRooms(userId: string) {
     return this.prisma.chatRoom.findMany({
@@ -90,7 +97,8 @@ export class ChatService {
     });
   }
 
-  async listMessages(roomId: string, query?: string) {
+  async listMessages(roomId: string, userId: string, query?: string) {
+    await this.ensureMember(roomId, userId);
     return this.prisma.chatMessage.findMany({
       where: {
         roomId,
@@ -115,6 +123,7 @@ export class ChatService {
       replyToId?: string;
     },
   ) {
+    await this.ensureMember(dto.roomId, senderId);
     return this.prisma.chatMessage.create({
       data: {
         roomId: dto.roomId,
@@ -137,13 +146,14 @@ export class ChatService {
     return this.prisma.chatMessage.update({
       where: { id: messageId },
       data: { isRecalled: true, content: 'Tin nhắn đã được thu hồi' },
-      include: { sender: { select: { id: true, fullName: true } } },
+      include: { sender: { select: { id: true, fullName: true, employeeCode: true, role: true } } },
     });
   }
 
   async toggleReaction(messageId: string, userId: string, emoji: string) {
     const msg = await this.prisma.chatMessage.findUnique({ where: { id: messageId } });
     if (!msg) throw new NotFoundException();
+    await this.ensureMember(msg.roomId, userId);
     const reactions: Record<string, string[]> = msg.reactionsJson
       ? JSON.parse(msg.reactionsJson)
       : {};
@@ -157,6 +167,7 @@ export class ChatService {
     return this.prisma.chatMessage.update({
       where: { id: messageId },
       data: { reactionsJson: JSON.stringify(reactions) },
+      include: { sender: { select: { id: true, fullName: true, employeeCode: true, role: true } } },
     });
   }
 

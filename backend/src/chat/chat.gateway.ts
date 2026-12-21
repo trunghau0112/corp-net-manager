@@ -69,8 +69,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   @SubscribeMessage('join_room')
-  handleJoinRoom(@ConnectedSocket() client: Socket, @MessageBody() data: { roomId: string }) {
-    client.join(`room:${data.roomId}`);
+  async handleJoinRoom(@ConnectedSocket() client: Socket, @MessageBody() data: { roomId: string }) {
+    const userId = client.data.userId;
+    if (!userId || !data?.roomId) return;
+    const member = await this.prisma.chatMember.findUnique({
+      where: { roomId_userId: { roomId: data.roomId, userId } },
+    });
+    if (member) {
+      client.join(`room:${data.roomId}`);
+    }
   }
 
   @SubscribeMessage('send_message')
@@ -98,6 +105,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { roomId: string; fullName: string },
   ) {
+    if (!client.data.userId) return;
     client.to(`room:${data.roomId}`).emit('user_typing', data);
   }
 
@@ -119,11 +127,18 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
+  private async isItOrAdmin(userId?: string): Promise<boolean> {
+    if (!userId) return false;
+    const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } });
+    return Boolean(u?.isActive && ['IT_HELPDESK', 'SUPER_ADMIN'].includes(u.role));
+  }
+
   @SubscribeMessage('remote_request')
-  handleRemoteRequest(
+  async handleRemoteRequest(
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { targetUserId: string; sessionId: string; itName: string; ticketTitle?: string },
   ) {
+    if (!(await this.isItOrAdmin(client.data.userId))) return;
     this.server.to(`agent:${data.targetUserId}`).emit('remote_request', {
       ...data,
       itUserId: client.data.userId,
@@ -135,6 +150,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { itUserId: string; sessionId: string; accepted: boolean },
   ) {
+    if (!client.data.userId) return;
     this.server.to(`user:${data.itUserId}`).emit('remote_consent', {
       ...data,
       targetUserId: client.data.userId,
@@ -146,6 +162,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { toUserId: string; toAgent?: boolean; sessionId: string; signal: any },
   ) {
+    if (!client.data.userId) return;
     const targetRoom = data.toAgent ? `agent:${data.toUserId}` : `user:${data.toUserId}`;
     this.server.to(targetRoom).emit('remote_signal', {
       fromUserId: client.data.userId,
@@ -155,18 +172,20 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   @SubscribeMessage('remote_input')
-  handleRemoteInput(
-    @ConnectedSocket() _client: Socket,
+  async handleRemoteInput(
+    @ConnectedSocket() client: Socket,
     @MessageBody() data: { targetUserId: string; sessionId: string; input: any },
   ) {
+    if (!(await this.isItOrAdmin(client.data.userId))) return;
     this.server.to(`agent:${data.targetUserId}`).emit('remote_input', data);
   }
 
   @SubscribeMessage('remote_stop')
   handleRemoteStop(
-    @ConnectedSocket() _client: Socket,
+    @ConnectedSocket() client: Socket,
     @MessageBody() data: { toUserId: string; toAgent?: boolean; sessionId: string },
   ) {
+    if (!client.data.userId) return;
     const targetRoom = data.toAgent ? `agent:${data.toUserId}` : `user:${data.toUserId}`;
     this.server.to(targetRoom).emit('remote_stop', data);
   }

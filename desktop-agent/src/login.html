@@ -150,42 +150,47 @@
         activeRemoteSession = data;
         document.getElementById('remoteBanner').style.display = 'block';
 
-        const sourceId = await window.lanHrAgent.getDesktopSource();
-        localStream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            mandatory: {
-              chromeMediaSource: 'desktop',
-              chromeMediaSourceId: sourceId,
-              maxWidth: 1920,
-              maxHeight: 1080,
-              maxFrameRate: 20,
+        try {
+          const sourceId = await window.lanHrAgent.getDesktopSource();
+          if (!sourceId) throw new Error('Không tìm thấy màn hình để chia sẻ');
+          localStream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: {
+              mandatory: {
+                chromeMediaSource: 'desktop',
+                chromeMediaSourceId: sourceId,
+                maxWidth: 1920,
+                maxHeight: 1080,
+                maxFrameRate: 20,
+              },
             },
-          },
-        });
+          });
 
-        peerConn = new RTCPeerConnection({ iceServers: [] });
-        localStream.getTracks().forEach((track) => peerConn.addTrack(track, localStream));
+          peerConn = new RTCPeerConnection({ iceServers: [] });
+          localStream.getTracks().forEach((track) => peerConn.addTrack(track, localStream));
 
-        peerConn.onicecandidate = (e) => {
-          if (e.candidate) {
-            socket.emit('remote_signal', {
-              toUserId: data.itUserId,
-              toAgent: false,
-              sessionId: data.sessionId,
-              signal: { type: 'ice', candidate: e.candidate },
-            });
-          }
-        };
+          peerConn.onicecandidate = (e) => {
+            if (e.candidate) {
+              socket.emit('remote_signal', {
+                toUserId: data.itUserId,
+                toAgent: false,
+                sessionId: data.sessionId,
+                signal: { type: 'ice', candidate: e.candidate },
+              });
+            }
+          };
 
-        const offer = await peerConn.createOffer();
-        await peerConn.setLocalDescription(offer);
-        socket.emit('remote_signal', {
-          toUserId: data.itUserId,
-          toAgent: false,
-          sessionId: data.sessionId,
-          signal: { type: 'offer', sdp: offer },
-        });
+          const offer = await peerConn.createOffer();
+          await peerConn.setLocalDescription(offer);
+          socket.emit('remote_signal', {
+            toUserId: data.itUserId,
+            toAgent: false,
+            sessionId: data.sessionId,
+            signal: { type: 'offer', sdp: offer },
+          });
+        } catch (capErr) {
+          stopRemoteSession(true);
+        }
       });
 
       socket.on('remote_signal', async ({ signal }) => {

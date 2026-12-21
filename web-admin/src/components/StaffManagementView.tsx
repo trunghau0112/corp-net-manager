@@ -52,16 +52,20 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
   const isLeader = currentUser.role === 'LEADER';
 
   const load = async () => {
-    const [u, d, a] = await Promise.all([
-      apiFetch('/api/hr/users'),
-      apiFetch('/api/hr/departments'),
-      apiFetch('/api/chat/announcements'),
-    ]);
-    setUsers(u);
-    setDepts(d);
-    setAnnouncements(a);
-    if (isHrOrAdmin || isLeader) {
-      apiFetch('/api/hr/user-requests').then(setUserRequests).catch(() => {});
+    try {
+      const [u, d, a] = await Promise.all([
+        apiFetch('/api/hr/users'),
+        apiFetch('/api/hr/departments'),
+        apiFetch('/api/chat/announcements'),
+      ]);
+      setUsers(u);
+      setDepts(d);
+      setAnnouncements(a);
+      if (isHrOrAdmin || isLeader) {
+        apiFetch('/api/hr/user-requests').then(setUserRequests).catch(() => {});
+      }
+    } catch (e: any) {
+      setMsg(`Lỗi tải dữ liệu: ${e.message}`);
     }
   };
 

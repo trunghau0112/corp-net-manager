@@ -183,9 +183,11 @@ export class HrService {
 
   async getLeaveQuotas(currentUser: any) {
     const where: any = {};
-    if (currentUser.role === 'LEADER') {
+    if (['HR', 'SUPER_ADMIN'].includes(currentUser.role)) {
+      // Full company scope
+    } else if (currentUser.role === 'LEADER') {
       where.user = { departmentId: currentUser.departmentId };
-    } else if (currentUser.role === 'STAFF' || currentUser.role === 'FIELD_SALE') {
+    } else {
       where.userId = currentUser.id;
     }
     return this.prisma.leaveQuota.findMany({
@@ -242,10 +244,12 @@ export class HrService {
 
   async listLeaveRequests(currentUser: any) {
     const where: any = {};
-    if (currentUser.role === 'STAFF' || currentUser.role === 'FIELD_SALE') {
-      where.userId = currentUser.id;
+    if (['HR', 'SUPER_ADMIN'].includes(currentUser.role)) {
+      // Full company scope
     } else if (currentUser.role === 'LEADER') {
       where.user = { departmentId: currentUser.departmentId };
+    } else {
+      where.userId = currentUser.id;
     }
     return this.prisma.leaveRequest.findMany({
       where,
@@ -352,10 +356,12 @@ export class HrService {
 
   async listTimeCorrections(currentUser: any) {
     const where: any = {};
-    if (currentUser.role === 'STAFF' || currentUser.role === 'FIELD_SALE') {
-      where.userId = currentUser.id;
+    if (['HR', 'SUPER_ADMIN'].includes(currentUser.role)) {
+      // Full company scope
     } else if (currentUser.role === 'LEADER') {
       where.user = { departmentId: currentUser.departmentId };
+    } else {
+      where.userId = currentUser.id;
     }
     return this.prisma.timeCorrectionRequest.findMany({
       where,
@@ -375,8 +381,17 @@ export class HrService {
       include: { user: true },
     });
     if (!req) throw new NotFoundException('Không tìm thấy yêu cầu chỉnh sửa giờ');
+    if (!['PENDING_LEADER', 'PENDING_HR'].includes(req.status)) {
+      throw new BadRequestException('Yêu cầu đã được xử lý');
+    }
+    if (reviewer.role === 'LEADER' && req.user.departmentId !== reviewer.departmentId) {
+      throw new ForbiddenException('Bạn chỉ có thể duyệt cho nhân sự nhóm mình');
+    }
 
     if (action === 'REJECT') {
+      if (req.status === 'PENDING_HR' && !['HR', 'SUPER_ADMIN'].includes(reviewer.role)) {
+        throw new ForbiddenException('Chỉ HR mới có quyền từ chối ở bước này');
+      }
       return this.prisma.timeCorrectionRequest.update({
         where: { id },
         data: { status: 'REJECTED', rejectedReason: rejectedReason || 'Từ chối' },
@@ -420,12 +435,14 @@ export class HrService {
     throw new BadRequestException('Yêu cầu đã được xử lý');
   }
 
-  async getPayrollSummary(month: number, year: number, departmentId?: string) {
+  async getPayrollSummary(month: number, year: number, departmentId?: string, currentUser?: any) {
+    const effectiveDeptId =
+      currentUser?.role === 'LEADER' ? currentUser.departmentId : departmentId;
     const prefix = `${year}-${String(month).padStart(2, '0')}`;
     const users = await this.prisma.user.findMany({
       where: {
         isActive: true,
-        ...(departmentId ? { departmentId } : {}),
+        ...(effectiveDeptId ? { departmentId: effectiveDeptId } : {}),
       },
       include: {
         department: true,
@@ -568,6 +585,8 @@ export class HrService {
       const uname =
         username ||
         req.fullName
+          .replace(/đ/g, 'd')
+          .replace(/Đ/g, 'D')
           .normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '')
           .toLowerCase()
@@ -597,7 +616,16 @@ export class HrService {
     return { request: updated, createdUser, tempPassword };
   }
 
-  async deleteUserCreationRequest(id: string) {
+  async deleteUserCreationRequest(id: string, currentUser?: any) {
+    const req = await this.prisma.userCreationRequest.findUnique({ where: { id } });
+    if (!req) throw new NotFoundException('Không tìm thấy yêu cầu');
+    if (
+      currentUser &&
+      !['HR', 'SUPER_ADMIN'].includes(currentUser.role) &&
+      req.requestedById !== currentUser.id
+    ) {
+      throw new ForbiddenException('Bạn không có quyền xóa yêu cầu này');
+    }
     await this.prisma.userCreationRequest.delete({ where: { id } });
     return { success: true };
   }

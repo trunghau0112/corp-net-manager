@@ -123,13 +123,15 @@ export class HrController {
   getPayrollSummary(
     @Query('month') month: string,
     @Query('year') year: string,
-    @Query('departmentId') departmentId?: string,
+    @Query('departmentId') departmentId: string | undefined,
+    @Req() req: any,
   ) {
     const now = new Date();
     return this.hrService.getPayrollSummary(
       Number(month) || now.getMonth() + 1,
       Number(year) || now.getFullYear(),
       departmentId,
+      req.user,
     );
   }
 
@@ -202,8 +204,8 @@ export class HrController {
 
   @Roles('LEADER', 'HR', 'SUPER_ADMIN')
   @Post('user-requests/:id/delete')
-  deleteUserRequest(@Param('id') id: string) {
-    return this.hrService.deleteUserCreationRequest(id);
+  deleteUserRequest(@Param('id') id: string, @Req() req: any) {
+    return this.hrService.deleteUserCreationRequest(id, req.user);
   }
 
   @Roles('IT_HELPDESK', 'HR', 'SUPER_ADMIN')

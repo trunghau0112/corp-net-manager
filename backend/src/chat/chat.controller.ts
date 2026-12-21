@@ -45,8 +45,8 @@ export class ChatController {
   }
 
   @Get('rooms/:roomId/messages')
-  listMessages(@Param('roomId') roomId: string, @Query('q') q?: string) {
-    return this.chatService.listMessages(roomId, q);
+  listMessages(@Param('roomId') roomId: string, @Req() req: any, @Query('q') q?: string) {
+    return this.chatService.listMessages(roomId, req.user.id, q);
   }
 
   @Post('rooms/:roomId/messages')
@@ -107,8 +107,13 @@ export class ChatController {
   }
 
   @Post('status')
-  updateStatus(@Body() body: { workStatus: string }, @Req() req: any) {
-    return this.chatService.updateWorkStatus(req.user.id, body.workStatus);
+  async updateStatus(@Body() body: { workStatus: string }, @Req() req: any) {
+    const updated = await this.chatService.updateWorkStatus(req.user.id, body.workStatus);
+    this.chatGateway.server.emit('user_status_changed', {
+      userId: req.user.id,
+      workStatus: body.workStatus,
+    });
+    return updated;
   }
 
   @Get('announcements')

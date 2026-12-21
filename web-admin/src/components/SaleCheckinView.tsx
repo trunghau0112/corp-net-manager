@@ -27,8 +27,12 @@ export default function SaleCheckinView({ currentUser }: { currentUser: any }) {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const loadVisits = async () => {
-    const data = await apiFetch('/api/attendance/sale-visits');
-    setVisits(data);
+    try {
+      const data = await apiFetch('/api/attendance/sale-visits');
+      setVisits(data);
+    } catch (e: any) {
+      setErr(e.message || 'Không thể tải danh sách điểm hẹn');
+    }
   };
 
   useEffect(() => {

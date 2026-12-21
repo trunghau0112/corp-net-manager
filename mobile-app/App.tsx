@@ -35,6 +35,13 @@ export default function App() {
   // Sale check-in state
   const [clientName, setClientName] = useState('');
   const [visitNote, setVisitNote] = useState('');
+  const [visitPhotoUri, setVisitPhotoUri] = useState<string | null>(null);
+  const [takingVisitPhoto, setTakingVisitPhoto] = useState(false);
+  const visitCameraRef = useRef<any>(null);
+
+  // Force change password state
+  const [oldPw, setOldPw] = useState('');
+  const [newPw, setNewPw] = useState('');
 
   // Leave / Client visit request state
   const [reqReason, setReqReason] = useState('');
@@ -60,6 +67,8 @@ export default function App() {
           if (res.ok) {
             setUser(await res.json());
             setToken(savedToken);
+          } else {
+            await AsyncStorage.removeItem('lan_hr_token');
           }
         } catch {}
       }
@@ -82,16 +91,36 @@ export default function App() {
 
   const handleLogin = async () => {
     try {
-      await AsyncStorage.setItem('lan_hr_api', apiBase.trim());
-      const data = await apiCall('/api/auth/login', {
+      const cleanApi = apiBase.trim();
+      setApiBase(cleanApi);
+      await AsyncStorage.setItem('lan_hr_api', cleanApi);
+      const res = await fetch(`${cleanApi}/api/auth/login`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password, mobileDeviceId: deviceId }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
       await AsyncStorage.setItem('lan_hr_token', data.token);
       setToken(data.token);
       setUser(data.user);
     } catch (e: any) {
       Alert.alert('Đăng nhập thất bại', e.message);
+    }
+  };
+
+  const handleForceChangePassword = async () => {
+    try {
+      await apiCall('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ oldPassword: oldPw, newPassword: newPw }),
+      });
+      setUser({ ...user, mustChangePassword: false });
+      setOldPw('');
+      setNewPw('');
+      Alert.alert('Thành công', 'Đã đổi mật khẩu mới!');
+    } catch (e: any) {
+      Alert.alert('Lỗi', e.message);
     }
   };
 
@@ -151,6 +180,10 @@ export default function App() {
       Alert.alert('Thiếu thông tin', 'Vui lòng nhập tên khách hàng');
       return;
     }
+    if (!visitPhotoUri) {
+      Alert.alert('Thiếu ảnh', 'Vui lòng chụp ảnh trực tiếp tại điểm hẹn khách hàng');
+      return;
+    }
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       let lat = 10.7769;
@@ -160,19 +193,25 @@ export default function App() {
         lat = pos.coords.latitude;
         lng = pos.coords.longitude;
       }
+      const fd = new FormData();
+      fd.append('photo', {
+        uri: visitPhotoUri,
+        name: `visit_${Date.now()}.jpg`,
+        type: 'image/jpeg',
+      } as any);
+      fd.append('clientName', clientName.trim());
+      fd.append('note', visitNote.trim());
+      fd.append('latitude', String(lat));
+      fd.append('longitude', String(lng));
+
       await apiCall('/api/attendance/sale-visit', {
         method: 'POST',
-        body: JSON.stringify({
-          clientName: clientName.trim(),
-          note: visitNote.trim(),
-          latitude: lat,
-          longitude: lng,
-          photoPath: '',
-        }),
+        body: fd,
       });
       setClientName('');
       setVisitNote('');
-      Alert.alert('Thành công', `Đã Check-in gặp khách tại GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+      setVisitPhotoUri(null);
+      Alert.alert('Thành công', `Đã Check-in gặp khách kèm ảnh tại GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
     } catch (e: any) {
       Alert.alert('Không thể Check-in', e.message);
     }
@@ -202,7 +241,30 @@ export default function App() {
   };
 
   if (!user) {
+    if (user.mustChangePassword) {
     return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar style="dark" />
+        <ScrollView contentContainerStyle={styles.loginBox}>
+          <Text style={styles.brand}>BẮT BUỘC ĐỔI MẬT KHẨU</Text>
+          <Text style={styles.title}>Đổi mật khẩu lần đầu</Text>
+          <Text style={styles.sub}>Tài khoản {user.username} đang dùng mật khẩu tạm 1 lần.</Text>
+          <Text style={styles.label}>Mật khẩu tạm hiện tại</Text>
+          <TextInput style={styles.input} value={oldPw} onChangeText={setOldPw} secureTextEntry />
+          <Text style={styles.label}>Mật khẩu mới (tối thiểu 6 ký tự)</Text>
+          <TextInput style={styles.input} value={newPw} onChangeText={setNewPw} secureTextEntry />
+          <TouchableOpacity style={styles.primaryBtn} onPress={handleForceChangePassword}>
+            <Text style={styles.primaryBtnText}>Xác nhận đổi mật khẩu</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.stopBtn} onPress={handleLogout}>
+            <Text style={styles.primaryBtnText}>Đăng xuất</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  return (
       <SafeAreaView style={styles.container}>
         <StatusBar style="dark" />
         <ScrollView contentContainerStyle={styles.loginBox}>
@@ -233,6 +295,29 @@ export default function App() {
 
           <TouchableOpacity style={styles.primaryBtn} onPress={handleLogin}>
             <Text style={styles.primaryBtnText}>Đăng nhập</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  if (user.mustChangePassword) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar style="dark" />
+        <ScrollView contentContainerStyle={styles.loginBox}>
+          <Text style={styles.brand}>BẮT BUỘC ĐỔI MẬT KHẨU</Text>
+          <Text style={styles.title}>Đổi mật khẩu lần đầu</Text>
+          <Text style={styles.sub}>Tài khoản {user.username} đang dùng mật khẩu tạm 1 lần.</Text>
+          <Text style={styles.label}>Mật khẩu tạm hiện tại</Text>
+          <TextInput style={styles.input} value={oldPw} onChangeText={setOldPw} secureTextEntry />
+          <Text style={styles.label}>Mật khẩu mới (tối thiểu 6 ký tự)</Text>
+          <TextInput style={styles.input} value={newPw} onChangeText={setNewPw} secureTextEntry />
+          <TouchableOpacity style={styles.primaryBtn} onPress={handleForceChangePassword}>
+            <Text style={styles.primaryBtnText}>Xác nhận đổi mật khẩu</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.stopBtn} onPress={handleLogout}>
+            <Text style={styles.primaryBtnText}>Đăng xuất</Text>
           </TouchableOpacity>
         </ScrollView>
       </SafeAreaView>
@@ -307,11 +392,48 @@ export default function App() {
 
         {tab === 'sale' && (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Check-in Gặp Khách Hàng (GPS)</Text>
+            <Text style={styles.cardTitle}>Check-in Gặp Khách Hàng (GPS + Ảnh)</Text>
             <Text style={styles.label}>Tên khách hàng / Công ty</Text>
             <TextInput style={styles.input} value={clientName} onChangeText={setClientName} placeholder="VD: Công ty ABC" />
             <Text style={styles.label}>Ghi chú cuộc hẹn</Text>
             <TextInput style={styles.input} value={visitNote} onChangeText={setVisitNote} placeholder="Nội dung trao đổi..." />
+
+            {takingVisitPhoto ? (
+              <View style={styles.cameraWrap}>
+                <CameraView ref={visitCameraRef} style={styles.camera} facing="back" />
+                <TouchableOpacity
+                  style={styles.primaryBtn}
+                  onPress={async () => {
+                    if (visitCameraRef.current) {
+                      const pic = await visitCameraRef.current.takePictureAsync({ quality: 0.7 });
+                      setVisitPhotoUri(pic.uri);
+                      setTakingVisitPhoto(false);
+                    }
+                  }}
+                >
+                  <Text style={styles.primaryBtnText}>Chụp ảnh ngay</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.stopBtn} onPress={() => setTakingVisitPhoto(false)}>
+                  <Text style={styles.primaryBtnText}>Hủy</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={[styles.primaryBtn, { backgroundColor: '#2563eb', marginBottom: 10 }]}
+                onPress={async () => {
+                  if (!permission?.granted) {
+                    const res = await requestPermission();
+                    if (!res.granted) return;
+                  }
+                  setTakingVisitPhoto(true);
+                }}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {visitPhotoUri ? 'Đã chụp ảnh (Bấm để chụp lại)' : 'Chụp ảnh tại điểm hẹn'}
+                </Text>
+              </TouchableOpacity>
+            )}
+
             <TouchableOpacity style={styles.primaryBtn} onPress={handleSaleVisitCheckin}>
               <Text style={styles.primaryBtnText}>Xác nhận Check-in GPS</Text>
             </TouchableOpacity>

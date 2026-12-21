@@ -112,7 +112,9 @@ function createWindow() {
 function openWorkspaceWindow(token) {
   const targetUrl = token ? `${WEB_URL}/?autoToken=${encodeURIComponent(token)}` : WEB_URL;
   if (workspaceWindow && !workspaceWindow.isDestroyed()) {
-    workspaceWindow.loadURL(targetUrl);
+    if (token) {
+      workspaceWindow.loadURL(targetUrl);
+    }
     workspaceWindow.show();
     workspaceWindow.focus();
     return;
@@ -133,7 +135,10 @@ app.whenReady().then(async () => {
 
   createWindow();
 
-  const icon = nativeImage.createEmpty();
+  // 16x16 solid blue PNG data URL so Windows Tray icon is always visible
+  const trayPngBase64 =
+    'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAH0lEQVQ4T2NkYGD4z0ABYBw1YNSAUQOGDgYGBgYGAAnQAx/x2N0SAAAAAElFTkSuQmCC';
+  const icon = nativeImage.createFromBuffer(Buffer.from(trayPngBase64, 'base64'));
   tray = new Tray(icon);
   tray.setToolTip('LAN-HR Enterprise Agent');
   tray.setContextMenu(
@@ -191,14 +196,20 @@ ipcMain.handle('ask-remote-consent', async (_e, { itName, ticketTitle }) => {
   return res.response === 0;
 });
 
+function escapeSendKeysChar(ch) {
+  if (ch.length !== 1) return ch; // Keep {ENTER}, {BACKSPACE} etc. intact
+  const specials = new Set(['+', '^', '%', '~', '(', ')', '{', '}', '[', ']']);
+  return specials.has(ch) ? `{${ch}}` : ch;
+}
+
 ipcMain.handle('exec-remote-input', (_e, input) => {
   try {
     const ps = ensureInputHelper();
     const display = screen.getPrimaryDisplay();
     const { width, height } = display.size;
-    const scale = display.scaleFactor || 1;
-    const x = Math.round((input.xRatio || 0) * width * scale);
-    const y = Math.round((input.yRatio || 0) * height * scale);
+    // System.Windows.Forms.Cursor.Position uses logical coordinates (unscaled)
+    const x = Math.round((input.xRatio || 0) * width);
+    const y = Math.round((input.yRatio || 0) * height);
 
     if (input.type === 'move') {
       ps.stdin.write(`[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y})\n`);
@@ -215,8 +226,8 @@ ipcMain.handle('exec-remote-input', (_e, input) => {
         `[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(${x}, ${y}); [Native.Win32Mouse]::mouse_event(0x08,0,0,0,0); [Native.Win32Mouse]::mouse_event(0x10,0,0,0,0)\n`,
       );
     } else if (input.type === 'key' && input.key) {
-      const safeKey = String(input.key).replace(/'/g, "''");
-      ps.stdin.write(`[System.Windows.Forms.SendKeys]::SendWait('${safeKey}')\n`);
+      const escaped = escapeSendKeysChar(String(input.key)).replace(/'/g, "''");
+      ps.stdin.write(`[System.Windows.Forms.SendKeys]::SendWait('${escaped}')\n`);
     }
   } catch {
     // Ignore transient input errors

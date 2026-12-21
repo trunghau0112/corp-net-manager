@@ -269,10 +269,12 @@ export class AttendanceService {
     const prefix = `${y}-${String(m).padStart(2, '0')}`;
 
     const where: any = { date: { startsWith: prefix } };
-    if (currentUser.role === 'STAFF' || currentUser.role === 'FIELD_SALE') {
-      where.userId = currentUser.id;
+    if (['HR', 'SUPER_ADMIN'].includes(currentUser.role)) {
+      // Full company scope
     } else if (currentUser.role === 'LEADER') {
       where.user = { departmentId: currentUser.departmentId };
+    } else {
+      where.userId = currentUser.id;
     }
 
     return this.prisma.attendanceLog.findMany({
@@ -326,10 +328,12 @@ export class AttendanceService {
 
   async listSaleVisits(currentUser: any, date?: string) {
     const where: any = {};
-    if (currentUser.role === 'FIELD_SALE' || currentUser.role === 'STAFF') {
-      where.userId = currentUser.id;
+    if (['HR', 'SUPER_ADMIN'].includes(currentUser.role)) {
+      // Full company scope
     } else if (currentUser.role === 'LEADER') {
       where.user = { departmentId: currentUser.departmentId };
+    } else {
+      where.userId = currentUser.id;
     }
     if (date) {
       const start = new Date(`${date}T00:00:00.000Z`);

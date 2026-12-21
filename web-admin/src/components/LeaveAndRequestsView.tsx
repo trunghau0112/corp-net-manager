@@ -61,16 +61,20 @@ export default function LeaveAndRequestsView({ currentUser }: { currentUser: any
   const canReview = ['LEADER', 'HR', 'SUPER_ADMIN'].includes(currentUser.role);
 
   const loadAll = async () => {
-    const [l, c, q] = await Promise.all([
-      apiFetch('/api/hr/leave-requests'),
-      apiFetch('/api/hr/time-corrections'),
-      apiFetch('/api/hr/leave-quotas'),
-    ]);
-    setLeaves(l);
-    setCorrections(c);
-    setQuotas(q);
-    if (isHrOrAdmin) {
-      apiFetch('/api/hr/users').then(setUsers).catch(() => {});
+    try {
+      const [l, c, q] = await Promise.all([
+        apiFetch('/api/hr/leave-requests'),
+        apiFetch('/api/hr/time-corrections'),
+        apiFetch('/api/hr/leave-quotas'),
+      ]);
+      setLeaves(l);
+      setCorrections(c);
+      setQuotas(q);
+      if (isHrOrAdmin) {
+        apiFetch('/api/hr/users').then(setUsers).catch(() => {});
+      }
+    } catch (e: any) {
+      setErr(e.message || 'Không thể tải dữ liệu đơn từ');
     }
   };
 

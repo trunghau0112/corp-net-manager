@@ -110,67 +110,91 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
   };
 
   const handleWol = async (id: string) => {
-    const res = await apiFetch(`/api/devices/${id}/wol`, { method: 'POST' });
-    setMsg(res.message);
+    try {
+      const res = await apiFetch(`/api/devices/${id}/wol`, { method: 'POST' });
+      setMsg(res.message);
+    } catch (e: any) {
+      setMsg(`Lỗi: ${e.message}`);
+    }
   };
 
   const handleToggleLock = async (id: string, isLocked: boolean) => {
-    await apiFetch(`/api/devices/${id}/lock`, {
-      method: 'PATCH',
-      body: JSON.stringify({ isLocked }),
-    });
-    load();
+    try {
+      await apiFetch(`/api/devices/${id}/lock`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isLocked }),
+      });
+      load();
+    } catch (e: any) {
+      setMsg(`Lỗi: ${e.message}`);
+    }
   };
 
   const handleApproveReset = async (id: string) => {
-    const res = await apiFetch(`/api/auth/reset-requests/${id}/approve`, { method: 'POST' });
-    setMsg(`Đã cấp mật khẩu tạm 1 lần cho ${res.username}: ${res.tempPassword} (Hết hạn sau 15 phút)`);
-    load();
+    try {
+      const res = await apiFetch(`/api/auth/reset-requests/${id}/approve`, { method: 'POST' });
+      setMsg(`Đã cấp mật khẩu tạm 1 lần cho ${res.username}: ${res.tempPassword} (Hết hạn sau 15 phút)`);
+      load();
+    } catch (e: any) {
+      setMsg(`Lỗi: ${e.message}`);
+    }
   };
 
   const handleReviewDeviceChange = async (id: string, approve: boolean) => {
-    await apiFetch(`/api/devices/change-requests/${id}/review`, {
-      method: 'POST',
-      body: JSON.stringify({ approve }),
-    });
-    load();
+    try {
+      await apiFetch(`/api/devices/change-requests/${id}/review`, {
+        method: 'POST',
+        body: JSON.stringify({ approve }),
+      });
+      load();
+    } catch (e: any) {
+      setMsg(`Lỗi: ${e.message}`);
+    }
   };
 
   const toggleIdleTracking = async () => {
-    const next = settings.enable_idle_tracking === 'true' ? 'false' : 'true';
-    await apiFetch('/api/devices/settings', {
-      method: 'POST',
-      body: JSON.stringify({ key: 'enable_idle_tracking', value: next }),
-    });
-    load();
+    try {
+      const next = settings.enable_idle_tracking === 'true' ? 'false' : 'true';
+      await apiFetch('/api/devices/settings', {
+        method: 'POST',
+        body: JSON.stringify({ key: 'enable_idle_tracking', value: next }),
+      });
+      load();
+    } catch (e: any) {
+      setMsg(`Lỗi: ${e.message}`);
+    }
   };
 
   const submitTicket = async (e: React.FormEvent) => {
     e.preventDefault();
-    let finalTitle = ticketTitle;
-    let finalDesc = ticketDesc;
+    try {
+      let finalTitle = ticketTitle;
+      let finalDesc = ticketDesc;
 
-    if (ticketCategory === 'CREATE_USER') {
-      finalTitle = `[Cấp User Mới] ${newEmpName}`;
-      finalDesc = `Họ tên: ${newEmpName} | SĐT: ${newEmpPhone || '-'} | Vai trò: ${newEmpRole} | 4G/5G: ${newEmpExternal ? 'Cho phép' : 'Chỉ LAN'}${ticketDesc ? ` | Ghi chú: ${ticketDesc}` : ''}`;
-    } else if (ticketCategory === 'DEVICE_REQUEST') {
-      finalTitle = `[Thiết Bị / Bàn Giao] ${ticketTitle}`;
-    } else if (ticketCategory === 'SOFTWARE_ACCESS') {
-      finalTitle = `[Phần Mềm / Quyền] ${ticketTitle}`;
-    } else {
-      finalTitle = `[Hỗ Trợ IT / Mạng] ${ticketTitle}`;
+      if (ticketCategory === 'CREATE_USER') {
+        finalTitle = `[Cấp User Mới] ${newEmpName}`;
+        finalDesc = `Họ tên: ${newEmpName} | SĐT: ${newEmpPhone || '-'} | Vai trò: ${newEmpRole} | 4G/5G: ${newEmpExternal ? 'Cho phép' : 'Chỉ LAN'}${ticketDesc ? ` | Ghi chú: ${ticketDesc}` : ''}`;
+      } else if (ticketCategory === 'DEVICE_REQUEST') {
+        finalTitle = `[Thiết Bị / Bàn Giao] ${ticketTitle}`;
+      } else if (ticketCategory === 'SOFTWARE_ACCESS') {
+        finalTitle = `[Phần Mềm / Quyền] ${ticketTitle}`;
+      } else {
+        finalTitle = `[Hỗ Trợ IT / Mạng] ${ticketTitle}`;
+      }
+
+      await apiFetch('/api/devices/tickets', {
+        method: 'POST',
+        body: JSON.stringify({ title: finalTitle, description: finalDesc, priority: ticketPriority }),
+      });
+      setTicketTitle('');
+      setTicketDesc('');
+      setNewEmpName('');
+      setNewEmpPhone('');
+      setMsg('Đã gửi Ticket tới bộ phận IT!');
+      load();
+    } catch (e: any) {
+      setMsg(`Lỗi gửi Ticket: ${e.message}`);
     }
-
-    await apiFetch('/api/devices/tickets', {
-      method: 'POST',
-      body: JSON.stringify({ title: finalTitle, description: finalDesc, priority: ticketPriority }),
-    });
-    setTicketTitle('');
-    setTicketDesc('');
-    setNewEmpName('');
-    setNewEmpPhone('');
-    setMsg('Đã gửi Ticket tới bộ phận IT!');
-    load();
   };
 
   const quickCreateUserFromTicket = async (t: any) => {
@@ -187,6 +211,8 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
       const code = String(Math.floor(80600 + Math.random() * 399));
       const uname =
         fullName
+          .replace(/đ/g, 'd')
+          .replace(/Đ/g, 'D')
           .normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '')
           .toLowerCase()
