@@ -8,6 +8,16 @@ import {
 import * as jwt from 'jsonwebtoken';
 import { PrismaService } from '../prisma/prisma.service';
 
+let cachedOfficePublicIp: string | null = null;
+(async () => {
+  try {
+    const res = await fetch('https://api.ipify.org?format=text');
+    if (res.ok) {
+      cachedOfficePublicIp = (await res.text()).trim();
+    }
+  } catch {}
+})();
+
 export function getClientIp(req: any): string {
   const cfIp = req.headers?.['cf-connecting-ip'];
   if (cfIp) {
@@ -22,6 +32,9 @@ export function getClientIp(req: any): string {
 
 export function isLanIp(ip: string): boolean {
   const cleanIp = ip.replace(/^::ffff:/, '');
+  if (cachedOfficePublicIp && cleanIp === cachedOfficePublicIp) {
+    return true;
+  }
   const prefixes = (process.env.LAN_SUBNET_PREFIXES || '127.0.0.1,::1,192.168.,10.,172.16.')
     .split(',')
     .map((s) => s.trim())
