@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { io } from 'socket.io-client';
 import { Camera, MapPin, QrCode, CheckCircle2, ExternalLink } from 'lucide-react';
-import { apiFetch, getApiBase, getMobileDeviceId } from '@/lib/api';
+import { apiFetch, getApiBase, getMobileDeviceId, getSocketConfig } from '@/lib/api';
 
 export default function SaleCheckinView({ currentUser }: { currentUser: any }) {
   const [visits, setVisits] = useState<any[]>([]);
@@ -57,6 +58,14 @@ export default function SaleCheckinView({ currentUser }: { currentUser: any }) {
         },
       );
     }
+    const token = localStorage.getItem('lan_hr_token');
+    const { url, transports } = getSocketConfig();
+    const socket = io(url, { auth: { token }, transports });
+    socket.on('attendance_updated', () => loadVisits());
+    socket.on('hr_request_updated', () => loadVisits());
+    return () => {
+      socket.disconnect();
+    };
   }, []);
 
   const handleCapturePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {

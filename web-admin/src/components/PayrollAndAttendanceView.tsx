@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { io } from 'socket.io-client';
 import { Download, Lock, CheckCircle2 } from 'lucide-react';
-import { apiFetch, getApiBase } from '@/lib/api';
+import { apiFetch, getApiBase, getSocketConfig } from '@/lib/api';
 
 export default function PayrollAndAttendanceView({ currentUser }: { currentUser: any }) {
   const now = new Date();
@@ -32,6 +33,14 @@ export default function PayrollAndAttendanceView({ currentUser }: { currentUser:
 
   useEffect(() => {
     load();
+    const token = localStorage.getItem('lan_hr_token');
+    const { url, transports } = getSocketConfig();
+    const socket = io(url, { auth: { token }, transports });
+    socket.on('attendance_updated', () => load());
+    socket.on('hr_request_updated', () => load());
+    return () => {
+      socket.disconnect();
+    };
   }, [month, year]);
 
   const handleExport = async () => {

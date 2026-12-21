@@ -3,14 +3,23 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import * as XLSX from 'xlsx';
 import { PrismaService } from '../prisma/prisma.service';
+import { ChatGateway } from '../chat/chat.gateway';
 
 @Injectable()
 export class HrService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private chatGateway?: ChatGateway,
+  ) {}
+
+  private emitEvent(event: string, data: any) {
+    this.chatGateway?.server?.emit(event, data);
+  }
 
   async listDepartments() {
     return this.prisma.department.findMany({
@@ -228,7 +237,7 @@ export class HrService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     const initialStatus = user?.role === 'LEADER' ? 'PENDING_HR' : 'PENDING_LEADER';
 
-    return this.prisma.leaveRequest.create({
+    const created = await this.prisma.leaveRequest.create({
       data: {
         userId,
         category: dto.category,
@@ -240,6 +249,16 @@ export class HrService {
       },
       include: { user: { select: { id: true, fullName: true, employeeCode: true } } },
     });
+    this.emitEvent('hr_request_created', {
+      kind: 'LEAVE',
+      id: created.id,
+      userId: created.userId,
+      departmentId: user?.departmentId || null,
+      fullName: created.user?.fullName || user?.fullName || 'Nhân viên',
+      category: created.category,
+      status: created.status,
+    });
+    return created;
   }
 
   async listLeaveRequests(currentUser: any) {
@@ -273,10 +292,20 @@ export class HrService {
     if (!req) throw new NotFoundException('Không tìm thấy đơn');
 
     if (action === 'REJECT') {
-      return this.prisma.leaveRequest.update({
+      const updated = await this.prisma.leaveRequest.update({
         where: { id },
         data: { status: 'REJECTED', rejectedReason: rejectedReason || 'Từ chối' },
       });
+      this.emitEvent('hr_request_updated', {
+        kind: 'LEAVE',
+        id: updated.id,
+        userId: updated.userId,
+        departmentId: req.user.departmentId || null,
+        fullName: req.user.fullName,
+        category: updated.category,
+        status: updated.status,
+      });
+      return updated;
     }
 
     if (req.status === 'PENDING_LEADER') {
@@ -292,15 +321,36 @@ export class HrService {
           where: { id: req.userId },
           data: { allowExternalAccess: true },
         });
-        return this.prisma.leaveRequest.update({
+        const updated = await this.prisma.leaveRequest.update({
           where: { id },
           data: { status: 'APPROVED', leaderApprovedById: reviewer.id },
         });
+        this.emitEvent('hr_request_updated', {
+          kind: 'LEAVE',
+          id: updated.id,
+          userId: updated.userId,
+          departmentId: req.user.departmentId || null,
+          fullName: req.user.fullName,
+          category: updated.category,
+          status: updated.status,
+        });
+        this.emitEvent('attendance_updated', { userId: req.userId });
+        return updated;
       }
-      return this.prisma.leaveRequest.update({
+      const updated = await this.prisma.leaveRequest.update({
         where: { id },
         data: { status: 'PENDING_HR', leaderApprovedById: reviewer.id },
       });
+      this.emitEvent('hr_request_updated', {
+        kind: 'LEAVE',
+        id: updated.id,
+        userId: updated.userId,
+        departmentId: req.user.departmentId || null,
+        fullName: req.user.fullName,
+        category: updated.category,
+        status: updated.status,
+      });
+      return updated;
     }
 
     if (req.status === 'PENDING_HR') {
@@ -327,10 +377,20 @@ export class HrService {
           }
         }
       }
-      return this.prisma.leaveRequest.update({
+      const updated = await this.prisma.leaveRequest.update({
         where: { id },
         data: { status: 'APPROVED', hrApprovedById: reviewer.id },
       });
+      this.emitEvent('hr_request_updated', {
+        kind: 'LEAVE',
+        id: updated.id,
+        userId: updated.userId,
+        departmentId: req.user.departmentId || null,
+        fullName: req.user.fullName,
+        category: updated.category,
+        status: updated.status,
+      });
+      return updated;
     }
 
     throw new BadRequestException('Đơn đã được xử lý trước đó');
@@ -342,7 +402,7 @@ export class HrService {
   ) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     const initialStatus = user?.role === 'LEADER' ? 'PENDING_HR' : 'PENDING_LEADER';
-    return this.prisma.timeCorrectionRequest.create({
+    const created = await this.prisma.timeCorrectionRequest.create({
       data: {
         userId,
         targetDate: dto.targetDate,
@@ -351,7 +411,18 @@ export class HrService {
         reason: dto.reason,
         status: initialStatus,
       },
+      include: { user: { select: { id: true, fullName: true, employeeCode: true } } },
     });
+    this.emitEvent('hr_request_created', {
+      kind: 'TIME_CORRECTION',
+      id: created.id,
+      userId: created.userId,
+      departmentId: user?.departmentId || null,
+      fullName: created.user?.fullName || user?.fullName || 'Nhân viên',
+      targetDate: created.targetDate,
+      status: created.status,
+    });
+    return created;
   }
 
   async listTimeCorrections(currentUser: any) {
@@ -378,7 +449,7 @@ export class HrService {
   ) {
     const req = await this.prisma.timeCorrectionRequest.findUnique({
       where: { id },
-      include: { user: true },
+      include: { user: { include: { shift: true } } },
     });
     if (!req) throw new NotFoundException('Không tìm thấy yêu cầu chỉnh sửa giờ');
     if (!['PENDING_LEADER', 'PENDING_HR'].includes(req.status)) {
@@ -392,44 +463,108 @@ export class HrService {
       if (req.status === 'PENDING_HR' && !['HR', 'SUPER_ADMIN'].includes(reviewer.role)) {
         throw new ForbiddenException('Chỉ HR mới có quyền từ chối ở bước này');
       }
-      return this.prisma.timeCorrectionRequest.update({
+      const updated = await this.prisma.timeCorrectionRequest.update({
         where: { id },
         data: { status: 'REJECTED', rejectedReason: rejectedReason || 'Từ chối' },
       });
+      this.emitEvent('hr_request_updated', {
+        kind: 'TIME_CORRECTION',
+        id: updated.id,
+        userId: updated.userId,
+        departmentId: req.user.departmentId || null,
+        fullName: req.user.fullName,
+        targetDate: updated.targetDate,
+        status: updated.status,
+      });
+      return updated;
     }
 
     if (req.status === 'PENDING_LEADER') {
-      return this.prisma.timeCorrectionRequest.update({
+      const updated = await this.prisma.timeCorrectionRequest.update({
         where: { id },
         data: { status: 'PENDING_HR', leaderApprovedById: reviewer.id },
       });
+      this.emitEvent('hr_request_updated', {
+        kind: 'TIME_CORRECTION',
+        id: updated.id,
+        userId: updated.userId,
+        departmentId: req.user.departmentId || null,
+        fullName: req.user.fullName,
+        targetDate: updated.targetDate,
+        status: updated.status,
+      });
+      return updated;
     }
 
     if (req.status === 'PENDING_HR') {
       if (!['HR', 'SUPER_ADMIN'].includes(reviewer.role)) {
         throw new ForbiddenException('Cần HR duyệt cấp cuối');
       }
+      const existingLog = await this.prisma.attendanceLog.findUnique({
+        where: { userId_date: { userId: req.userId, date: req.targetDate } },
+      });
+      const effectiveCheckIn = req.requestedCheckIn || existingLog?.checkInAt || null;
+      const effectiveCheckOut = req.requestedCheckOut || existingLog?.checkOutAt || null;
+
+      const shift = req.user.shift || { startTime: '08:30', endTime: '17:30', graceMinutes: 10 };
+      const [sh, sm] = String(shift.startTime).split(':').map(Number);
+      const [eh, em] = String(shift.endTime).split(':').map(Number);
+      const shiftStart = new Date(`${req.targetDate}T00:00:00`);
+      shiftStart.setHours(sh || 8, sm || 30, 0, 0);
+      const shiftEnd = new Date(`${req.targetDate}T00:00:00`);
+      shiftEnd.setHours(eh || 17, em || 30, 0, 0);
+
+      let lateMinutes = 0;
+      if (effectiveCheckIn) {
+        const diffMin = Math.floor((effectiveCheckIn.getTime() - shiftStart.getTime()) / 60000);
+        lateMinutes = diffMin > (shift.graceMinutes ?? 10) ? diffMin : 0;
+      }
+
+      let earlyLeaveMinutes = 0;
+      if (effectiveCheckOut) {
+        const earlyMin = Math.floor((shiftEnd.getTime() - effectiveCheckOut.getTime()) / 60000);
+        earlyLeaveMinutes = earlyMin > 0 ? earlyMin : 0;
+      }
+
+      const status = lateMinutes > 0 ? 'LATE' : 'PRESENT';
+
       await this.prisma.attendanceLog.upsert({
         where: { userId_date: { userId: req.userId, date: req.targetDate } },
         update: {
           ...(req.requestedCheckIn ? { checkInAt: req.requestedCheckIn } : {}),
           ...(req.requestedCheckOut ? { checkOutAt: req.requestedCheckOut } : {}),
+          lateMinutes,
+          earlyLeaveMinutes,
+          status,
           source: 'MANUAL_CORRECTION',
           needsConfirmation: false,
         },
         create: {
           userId: req.userId,
           date: req.targetDate,
-          checkInAt: req.requestedCheckIn,
-          checkOutAt: req.requestedCheckOut,
+          checkInAt: effectiveCheckIn,
+          checkOutAt: effectiveCheckOut,
+          lateMinutes,
+          earlyLeaveMinutes,
           source: 'MANUAL_CORRECTION',
-          status: 'PRESENT',
+          status,
         },
       });
-      return this.prisma.timeCorrectionRequest.update({
+      const updated = await this.prisma.timeCorrectionRequest.update({
         where: { id },
         data: { status: 'APPROVED', hrApprovedById: reviewer.id },
       });
+      this.emitEvent('hr_request_updated', {
+        kind: 'TIME_CORRECTION',
+        id: updated.id,
+        userId: updated.userId,
+        departmentId: req.user.departmentId || null,
+        fullName: req.user.fullName,
+        targetDate: updated.targetDate,
+        status: updated.status,
+      });
+      this.emitEvent('attendance_updated', { userId: req.userId, date: req.targetDate });
+      return updated;
     }
 
     throw new BadRequestException('Yêu cầu đã được xử lý');
@@ -543,7 +678,7 @@ export class HrService {
       note?: string;
     },
   ) {
-    return this.prisma.userCreationRequest.create({
+    const created = await this.prisma.userCreationRequest.create({
       data: {
         requestedById,
         fullName: dto.fullName.trim(),
@@ -554,6 +689,14 @@ export class HrService {
         note: dto.note,
       },
     });
+    this.emitEvent('hr_request_created', {
+      kind: 'USER_CREATION',
+      id: created.id,
+      requestedById,
+      fullName: created.fullName,
+      status: created.status,
+    });
+    return created;
   }
 
   async listUserCreationRequests(currentUser: any) {
@@ -612,6 +755,13 @@ export class HrService {
         createdUsername: createdUser?.username || null,
         initialTempPassword: tempPassword,
       },
+    });
+    this.emitEvent('hr_request_updated', {
+      kind: 'USER_CREATION',
+      id: updated.id,
+      requestedById: updated.requestedById,
+      fullName: updated.fullName,
+      status: updated.status,
     });
     return { request: updated, createdUser, tempPassword };
   }

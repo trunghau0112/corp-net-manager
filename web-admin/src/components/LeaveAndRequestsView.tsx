@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { io } from 'socket.io-client';
 import { CalendarPlus, Clock, Check, X, Gift } from 'lucide-react';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, getSocketConfig } from '@/lib/api';
 
 const LEAVE_CATEGORIES = [
   { value: 'CLIENT_VISIT_OUT', label: 'Xin đi gặp khách hàng' },
@@ -80,6 +81,14 @@ export default function LeaveAndRequestsView({ currentUser }: { currentUser: any
 
   useEffect(() => {
     loadAll();
+    const token = localStorage.getItem('lan_hr_token');
+    const { url, transports } = getSocketConfig();
+    const socket = io(url, { auth: { token }, transports });
+    socket.on('hr_request_created', () => loadAll());
+    socket.on('hr_request_updated', () => loadAll());
+    return () => {
+      socket.disconnect();
+    };
   }, []);
 
   const submitLeave = async (e: React.FormEvent) => {

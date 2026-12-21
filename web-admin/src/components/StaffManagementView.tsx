@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { io } from 'socket.io-client';
 import { UserPlus, UserX, Megaphone, CheckCircle2, Check, X, Globe, ShieldAlert } from 'lucide-react';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, getSocketConfig } from '@/lib/api';
 
 const ROLE_LABELS: Record<string, string> = {
   SUPER_ADMIN: 'Dev / Super Admin',
@@ -71,6 +72,14 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
 
   useEffect(() => {
     load();
+    const token = localStorage.getItem('lan_hr_token');
+    const { url, transports } = getSocketConfig();
+    const socket = io(url, { auth: { token }, transports });
+    socket.on('hr_request_created', () => load());
+    socket.on('hr_request_updated', () => load());
+    return () => {
+      socket.disconnect();
+    };
   }, []);
 
   const handleCreateUser = async (e: React.FormEvent) => {

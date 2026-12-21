@@ -30,6 +30,8 @@ export default function HomePage() {
   const [activeTab, setActiveTab] = useState<TabKey>('chat');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openTicketCount, setOpenTicketCount] = useState(0);
+  const [pendingLeaveCount, setPendingLeaveCount] = useState(0);
+  const [pendingUserReqCount, setPendingUserReqCount] = useState(0);
   const [toastMsg, setToastMsg] = useState('');
   const [oldPw, setOldPw] = useState('');
   const [newPw, setNewPw] = useState('');
@@ -43,18 +45,44 @@ export default function HomePage() {
       .catch(() => {});
   };
 
+  const refreshHrBadges = (u: any) => {
+    if (!u) return;
+    const targetStatus =
+      u.role === 'LEADER' ? 'PENDING_LEADER' : ['HR', 'SUPER_ADMIN'].includes(u.role) ? 'PENDING_HR' : null;
+    if (targetStatus) {
+      Promise.all([
+        apiFetch('/api/hr/leave-requests').catch(() => []),
+        apiFetch('/api/hr/time-corrections').catch(() => []),
+      ]).then(([leaves, corrections]) => {
+        const countL = leaves.filter((r: any) => r.status === targetStatus).length;
+        const countC = corrections.filter((r: any) => r.status === targetStatus).length;
+        setPendingLeaveCount(countL + countC);
+      });
+    }
+    if (['HR', 'SUPER_ADMIN'].includes(u.role)) {
+      apiFetch('/api/hr/user-requests')
+        .then((reqs: any[]) => setPendingUserReqCount(reqs.filter((r) => r.status === 'PENDING').length))
+        .catch(() => {});
+    }
+  };
+
   useEffect(() => {
     if (!user) return;
     refreshTicketBadge();
+    refreshHrBadges(user);
     const token = localStorage.getItem('lan_hr_token');
     const { url, transports } = getSocketConfig();
     const socket = io(url, { auth: { token }, transports });
 
+    const showToast = (msg: string) => {
+      setToastMsg(msg);
+      setTimeout(() => setToastMsg(''), 6000);
+    };
+
     socket.on('ticket_created', (t: any) => {
       refreshTicketBadge();
       if (['IT_HELPDESK', 'SUPER_ADMIN'].includes(user.role)) {
-        setToastMsg(`Ticket mới từ ${t.user?.fullName || 'Nhân viên'}: ${t.title}`);
-        setTimeout(() => setToastMsg(''), 6000);
+        showToast(`Ticket mới từ ${t.user?.fullName || 'Nhân viên'}: ${t.title}`);
       }
     });
 
@@ -62,8 +90,39 @@ export default function HomePage() {
       refreshTicketBadge();
       if (t.userId === user.id || ['IT_HELPDESK', 'SUPER_ADMIN'].includes(user.role)) {
         const assignee = t.assignedTo?.fullName ? ` (${t.assignedTo.fullName} phụ trách)` : '';
-        setToastMsg(`Cập nhật Ticket "${t.title}": ${t.status}${assignee}`);
-        setTimeout(() => setToastMsg(''), 6000);
+        showToast(`Cập nhật Ticket "${t.title}": ${t.status}${assignee}`);
+      }
+    });
+
+    socket.on('hr_request_created', (ev: any) => {
+      refreshHrBadges(user);
+      if (ev.kind === 'USER_CREATION' && ['HR', 'SUPER_ADMIN'].includes(user.role)) {
+        showToast(`Yêu cầu cấp user mới: ${ev.fullName}`);
+      } else if (
+        (ev.kind === 'LEAVE' || ev.kind === 'TIME_CORRECTION') &&
+        ((user.role === 'LEADER' && ev.status === 'PENDING_LEADER' && ev.departmentId === user.departmentId) ||
+          (['HR', 'SUPER_ADMIN'].includes(user.role) && ev.status === 'PENDING_HR'))
+      ) {
+        const label = ev.kind === 'LEAVE' ? 'Đơn xin nghỉ / gặp khách' : 'Yêu cầu sửa giờ công';
+        showToast(`${label} mới từ ${ev.fullName}`);
+      }
+    });
+
+    socket.on('hr_request_updated', (ev: any) => {
+      refreshHrBadges(user);
+      if (['HR', 'SUPER_ADMIN'].includes(user.role) && ev.status === 'PENDING_HR') {
+        const label = ev.kind === 'LEAVE' ? 'Đơn nghỉ phép' : 'Yêu cầu sửa giờ';
+        showToast(`${label} của ${ev.fullName} đã qua Leader, chờ HR duyệt`);
+      } else if (ev.userId === user.id || ev.requestedById === user.id) {
+        const statusText =
+          ev.status === 'APPROVED' ? 'ĐÃ ĐƯỢC DUYỆT' : ev.status === 'REJECTED' ? 'BỊ TỪ CHỐI' : 'ĐÃ CHUYỂN HR DUYỆT';
+        showToast(`Yêu cầu của bạn (${ev.fullName || 'Hồ sơ'}): ${statusText}`);
+      }
+    });
+
+    socket.on('attendance_updated', (ev: any) => {
+      if (ev?.userId === user.id) {
+        apiFetch('/api/auth/me').then(setUser).catch(() => {});
       }
     });
 
@@ -264,6 +323,16 @@ export default function HomePage() {
                 {item.key === 'network' && openTicketCount > 0 && (
                   <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-red-500 text-white tabular-nums">
                     {openTicketCount}
+                  </span>
+                )}
+                {item.key === 'leaves' && pendingLeaveCount > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-red-500 text-white tabular-nums">
+                    {pendingLeaveCount}
+                  </span>
+                )}
+                {item.key === 'staff' && pendingUserReqCount > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-red-500 text-white tabular-nums">
+                    {pendingUserReqCount}
                   </span>
                 )}
               </button>
