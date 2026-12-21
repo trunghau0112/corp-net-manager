@@ -40,7 +40,8 @@ export class AuthService {
       );
     }
 
-    // Bind mobile device ID on first mobile login to enforce 1 Phone = 1 User
+    // Bind mobile device ID on first mobile login to enforce 1 Phone = 1 User for STAFF & FIELD_SALE
+    if (mobileDeviceId && ['STAFF', 'FIELD_SALE'].includes(user.role)) {
     if (mobileDeviceId) {
       if (user.mobileDeviceId && user.mobileDeviceId !== mobileDeviceId) {
         throw new ForbiddenException(
