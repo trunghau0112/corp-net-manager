@@ -10,8 +10,8 @@ const ROLE_LABELS: Record<string, string> = {
   IT_HELPDESK: 'IT / Helpdesk',
   HR: 'HR Nhân sự',
   LEADER: 'Trưởng nhóm (Leader)',
-  STAFF: 'Nhân viên Văn phòng',
-  FIELD_SALE: 'Sale Thị trường',
+  STAFF: 'Nhân viên',
+  FIELD_SALE: 'Sales',
 };
 
 export default function StaffManagementView({ currentUser }: { currentUser: any }) {
@@ -508,8 +508,8 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
               onChange={(e) => setReqForm({ ...reqForm, role: e.target.value })}
               className="px-3 py-2 rounded border border-slate-300 text-xs bg-white"
             >
-              <option value="FIELD_SALE">Sale Thị trường</option>
-              <option value="STAFF">Nhân viên Văn phòng</option>
+              <option value="FIELD_SALE">Sales</option>
+              <option value="STAFF">Nhân viên</option>
             </select>
             <input
               placeholder="Ghi chú cho HR..."

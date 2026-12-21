@@ -235,9 +235,9 @@ export default function HomePage() {
     },
     {
       key: 'network',
-      label: 'Mạng LAN & IT Ticket',
+      label: ['IT_HELPDESK', 'SUPER_ADMIN'].includes(user.role) ? 'Mạng LAN & IT Ticket' : 'Hỗ Trợ IT & Ticket',
       icon: Shield,
-      roles: ['SUPER_ADMIN', 'IT_HELPDESK', 'STAFF', 'LEADER', 'HR'],
+      roles: ['SUPER_ADMIN', 'IT_HELPDESK', 'STAFF', 'FIELD_SALE', 'LEADER', 'HR'],
     },
   ];
 

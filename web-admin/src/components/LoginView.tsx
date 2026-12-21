@@ -83,11 +83,11 @@ export default function LoginView({ onSuccess }: LoginViewProps) {
         <div className="mt-8 space-y-3 text-xs text-slate-400">
           <div className="flex items-center gap-3 p-3 rounded-lg bg-slate-800/50 border border-slate-800">
             <Monitor className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>Văn phòng: Chấm công bắt buộc qua Desktop PC LAN + Quét QR động 30s.</span>
+            <span>Nhân viên: Chấm công bắt buộc qua Desktop PC LAN + Quét QR động 30s.</span>
           </div>
           <div className="flex items-center gap-3 p-3 rounded-lg bg-slate-800/50 border border-slate-800">
             <Smartphone className="w-4 h-4 text-blue-400 shrink-0" />
-            <span>Sale thị trường: Check-in GPS + Ảnh Watermark thời gian thực qua 4G/5G.</span>
+            <span>Sales: Check-in GPS + Ảnh Watermark thời gian thực qua 4G/5G.</span>
           </div>
         </div>
       </div>
