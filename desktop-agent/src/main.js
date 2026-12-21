@@ -140,10 +140,29 @@ function openWorkspaceWindow(token) {
   workspaceWindow.loadURL(targetUrl);
 }
 
-app.whenReady().then(async () => {
-  if (app.isPackaged) {
-    app.setLoginItemSettings({ openAtLogin: true });
+function ensureAutoStartAndWatchdog() {
+  if (!app.isPackaged || process.platform !== 'win32') return;
+  try {
+    app.setLoginItemSettings({ openAtLogin: true, path: process.execPath });
+    const exeEscaped = process.execPath.replace(/'/g, "''");
+    const procName = path.basename(process.execPath, '.exe').replace(/'/g, "''");
+    const watchdogCmd = `if (-not (Get-Process -Name '${procName}' -ErrorAction SilentlyContinue)) { Start-Process '${exeEscaped}' }`;
+    const psScript = `
+      $Action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -Command \`"${watchdogCmd.replace(/"/g, '\\"')}\`""
+      $Trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)
+      Register-ScheduledTask -TaskName "LAN-HR-Watchdog" -Action $Action -Trigger $Trigger -Force | Out-Null
+    `;
+    spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', psScript], {
+      detached: true,
+      stdio: 'ignore',
+    }).unref();
+  } catch {
+    // Non-fatal if restricted by GPO
   }
+}
+
+app.whenReady().then(async () => {
+  ensureAutoStartAndWatchdog();
   await discoverLanServer();
 
   createWindow();
