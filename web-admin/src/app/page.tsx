@@ -423,7 +423,7 @@ export default function HomePage() {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-14 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between">
+        <header className="sticky top-0 z-30 h-14 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -436,6 +436,17 @@ export default function HomePage() {
             </h1>
           </div>
           <div className="flex items-center gap-3 text-xs relative">
+            <button
+              type="button"
+              onClick={() => {
+                setCmdOpen(true);
+                setCmdQuery('');
+              }}
+              className="md:hidden p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
+              title="Tìm nhanh"
+            >
+              <Search className="w-4 h-4" />
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -548,6 +559,51 @@ export default function HomePage() {
             })}
           </div>
         )}
+
+        {/* Mobile Bottom Navigation Bar */}
+        <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 py-1.5 flex items-center justify-around shadow-lg">
+          {allowedNav.slice(0, 4).map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.key;
+            const badge =
+              item.key === 'network'
+                ? openTicketCount
+                : item.key === 'leaves'
+                ? pendingLeaveCount
+                : item.key === 'approvals'
+                ? pendingLeaveCount + pendingUserReqCount
+                : 0;
+            return (
+              <button
+                key={item.key}
+                onClick={() => {
+                  setActiveTab(item.key);
+                  setMobileMenuOpen(false);
+                }}
+                className={`relative flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold transition ${
+                  active ? 'text-blue-600' : 'text-slate-500'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="truncate max-w-16">{item.label.split(' ')[0]} {item.label.split(' ')[1] || ''}</span>
+                {badge > 0 && (
+                  <span className="absolute top-0 right-1 px-1 min-w-4 h-4 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">
+                    {badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          <button
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold ${
+              mobileMenuOpen ? 'text-blue-600' : 'text-slate-500'
+            }`}
+          >
+            <Menu className="w-5 h-5" />
+            <span>Thêm</span>
+          </button>
+        </nav>
 
         <main className="flex-1 p-4 lg:p-6 overflow-y-auto pb-20 md:pb-6">
           {toastMsg && (

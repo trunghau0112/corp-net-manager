@@ -195,7 +195,7 @@ export default function CalendarView({ currentUser }: { currentUser: any }) {
 
           <div className="grid grid-cols-7">
             {Array.from({ length: firstOffset }).map((_, i) => (
-              <div key={`empty-${i}`} className="min-h-24 border-b border-r border-slate-100 bg-slate-50/40" />
+              <div key={`empty-${i}`} className="min-h-14 md:min-h-24 border-b border-r border-slate-100 bg-slate-50/40" />
             ))}
             {days.map((d: any) => {
               const dayNum = Number(d.date.slice(8, 10));
@@ -208,13 +208,13 @@ export default function CalendarView({ currentUser }: { currentUser: any }) {
               return (
                 <div
                   key={d.date}
-                  className={`min-h-24 p-2 border-b border-r border-slate-100 flex flex-col gap-1 ${bgClass} ${
+                  className={`min-h-14 md:min-h-24 p-1 md:p-2 border-b border-r border-slate-100 flex flex-col gap-0.5 md:gap-1 ${bgClass} ${
                     isToday ? 'ring-2 ring-inset ring-blue-500' : ''
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <span
-                      className={`text-xs font-bold tabular-nums ${
+                      className={`text-[11px] md:text-xs font-bold tabular-nums ${
                         isToday
                           ? 'px-1.5 py-0.5 rounded bg-blue-600 text-white'
                           : d.holiday || d.isSunday
@@ -226,7 +226,7 @@ export default function CalendarView({ currentUser }: { currentUser: any }) {
                     </span>
                     {d.isSaturday && !d.holiday && (
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                        className={`hidden sm:inline-block px-1.5 py-0.5 rounded text-[9px] font-bold ${
                           d.isWorkingSaturday
                             ? 'bg-blue-100 text-blue-700'
                             : 'bg-slate-200 text-slate-600'
@@ -237,8 +237,17 @@ export default function CalendarView({ currentUser }: { currentUser: any }) {
                     )}
                   </div>
 
+                  {/* Mobile compact dots */}
+                  <div className="flex sm:hidden flex-wrap gap-0.5 mt-0.5">
+                    {d.isSaturday && !d.holiday && (
+                      <span className={`w-1.5 h-1.5 rounded-full ${d.isWorkingSaturday ? 'bg-blue-500' : 'bg-slate-400'}`} />
+                    )}
+                    {d.holiday && <span className="w-1.5 h-1.5 rounded-full bg-red-500" />}
+                    {d.leaves?.length > 0 && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
+                  </div>
+
                   {d.holiday && (
-                    <div className="px-1.5 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-semibold truncate" title={d.holiday.name}>
+                    <div className="hidden sm:block px-1.5 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-semibold truncate" title={d.holiday.name}>
                       {d.holiday.name}
                     </div>
                   )}
@@ -246,14 +255,14 @@ export default function CalendarView({ currentUser }: { currentUser: any }) {
                   {d.leaves?.slice(0, 2).map((l: any) => (
                     <div
                       key={l.id}
-                      className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-medium truncate"
+                      className="hidden sm:block px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-medium truncate"
                       title={`${l.fullName} (${l.category})`}
                     >
                       {l.fullName}
                     </div>
                   ))}
                   {d.leaves?.length > 2 && (
-                    <div className="text-[10px] text-slate-500 font-semibold">
+                    <div className="hidden sm:block text-[10px] text-slate-500 font-semibold">
                       +{d.leaves.length - 2} người khác
                     </div>
                   )}

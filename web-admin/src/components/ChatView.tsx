@@ -50,6 +50,7 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
   const [workStatus, setWorkStatus] = useState(currentUser.workStatus || 'ONLINE');
   const [searchQ, setSearchQ] = useState('');
   const [chatErr, setChatErr] = useState('');
+  const [mobileShowChat, setMobileShowChat] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -237,6 +238,7 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
       setSelectedMembers([]);
       await loadRooms();
       setActiveRoom(room);
+      setMobileShowChat(true);
     } catch (e: any) {
       setChatErr(e.message || 'Không thể tạo nhóm chat');
     }
@@ -251,6 +253,7 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
       });
       await loadRooms();
       setActiveRoom(room);
+      setMobileShowChat(true);
     } catch (e: any) {
       setChatErr(e.message || 'Không thể mở trò chuyện riêng');
     }
@@ -277,9 +280,9 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
   };
 
   return (
-    <div className="h-[calc(100vh-8rem)] bg-white border border-slate-200 rounded-xl overflow-hidden flex shadow-sm">
+    <div className="h-[calc(100dvh-10.5rem)] md:h-[calc(100vh-8rem)] bg-white border border-slate-200 rounded-xl overflow-hidden flex shadow-sm">
       {/* Left Room & Colleague List */}
-      <div className="w-72 border-r border-slate-200 flex flex-col bg-slate-50/70">
+      <div className={`w-full md:w-72 border-r border-slate-200 flex-col bg-slate-50/70 ${mobileShowChat ? 'hidden md:flex' : 'flex'}`}>
         <div className="p-3.5 border-b border-slate-200 space-y-2.5 bg-white">
           <div className="flex items-center justify-between">
             <span className="text-sm font-bold text-slate-900">Chat Nội Bộ</span>
@@ -311,7 +314,10 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
           {rooms.map((r) => (
             <button
               key={r.id}
-              onClick={() => setActiveRoom(r)}
+              onClick={() => {
+                setActiveRoom(r);
+                setMobileShowChat(true);
+              }}
               className={`w-full text-left px-3.5 py-3 flex items-start gap-2.5 transition ${
                 activeRoom?.id === r.id ? 'bg-blue-50/90 border-l-2 border-blue-600' : 'hover:bg-slate-100/80'
               }`}
@@ -367,17 +373,26 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
       </div>
 
       {/* Right Chat Stream */}
-      <div className="flex-1 flex flex-col bg-white">
+      <div className={`flex-1 flex-col bg-white min-w-0 ${mobileShowChat ? 'flex' : 'hidden md:flex'}`}>
         {activeRoom ? (
           <>
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">{getRoomTitle(activeRoom)}</h3>
-                <p className="text-[11px] text-slate-500">
-                  {activeRoom.members?.length || 2} thành viên · Đồng bộ LAN & Mobile
-                </p>
+            <div className="px-3 md:px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setMobileShowChat(false)}
+                  className="md:hidden px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold shrink-0"
+                >
+                  ← DS
+                </button>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 truncate">{getRoomTitle(activeRoom)}</h3>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {activeRoom.members?.length || 2} thành viên · LAN & Mobile
+                  </p>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
                   <input
@@ -391,8 +406,8 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
                         loadMessages(activeRoom.id, val);
                       }, 300);
                     }}
-                    placeholder="Tìm tin nhắn..."
-                    className="pl-8 pr-3 py-1 text-xs border border-slate-200 rounded-lg bg-slate-50 w-44"
+                    placeholder="Tìm tin..."
+                    className="pl-8 pr-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-slate-50 w-28 sm:w-44"
                   />
                 </div>
               </div>
