@@ -126,6 +126,57 @@ export class HrController {
     return this.hrService.deleteUserDocument(docId, req.user.id);
   }
 
+  // Company Calendar & Alternating Saturday Rules
+  @Get('calendar')
+  getCompanyCalendar(
+    @Query('month') month: string,
+    @Query('year') year: string,
+    @Req() req: any,
+  ) {
+    const now = new Date();
+    const m = month ? Number(month) : now.getMonth() + 1;
+    const y = year ? Number(year) : now.getFullYear();
+    return this.hrService.getCompanyCalendar(m, y, req.user);
+  }
+
+  @Roles('HR', 'SUPER_ADMIN')
+  @Post('calendar/schedule-rule')
+  updateScheduleRule(
+    @Body() body: { saturdayMode: string; saturdayAnchor?: string },
+  ) {
+    return this.hrService.updateScheduleRule(body);
+  }
+
+  @Roles('HR', 'SUPER_ADMIN')
+  @Post('calendar/holidays')
+  createCompanyHoliday(
+    @Body()
+    body: {
+      date: string;
+      endDate?: string;
+      name: string;
+      type?: string;
+      isPaid?: boolean;
+      note?: string;
+    },
+    @Req() req: any,
+  ) {
+    return this.hrService.createCompanyHoliday(body, req.user.id);
+  }
+
+  @Roles('HR', 'SUPER_ADMIN')
+  @Delete('calendar/holidays/:id')
+  deleteCompanyHoliday(@Param('id') id: string) {
+    return this.hrService.deleteCompanyHoliday(id);
+  }
+
+  // Unified Approval Inbox
+  @Roles('LEADER', 'HR', 'IT_HELPDESK', 'SUPER_ADMIN')
+  @Get('approvals')
+  getUnifiedApprovals(@Req() req: any) {
+    return this.hrService.getUnifiedApprovals(req.user);
+  }
+
   @Get('leave-quotas')
   getLeaveQuotas(@Req() req: any) {
     return this.hrService.getLeaveQuotas(req.user);

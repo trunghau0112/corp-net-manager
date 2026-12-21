@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, desktopCapturer, dialog, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, desktopCapturer, dialog, screen, Notification } = require('electron');
 const path = require('path');
 const os = require('os');
 const dgram = require('dgram');
@@ -186,6 +186,15 @@ ipcMain.handle('get-hardware-info', () => getHardwareInfo());
 ipcMain.handle('get-config', () => ({ serverApi: SERVER_API, webUrl: WEB_URL }));
 ipcMain.handle('make-qr-dataurl', async (_e, text) => QRCode.toDataURL(text, { width: 240, margin: 2 }));
 ipcMain.handle('open-workspace', (_e, token) => openWorkspaceWindow(token));
+ipcMain.handle('show-os-notification', (_e, { title, body }) => {
+  try {
+    if (Notification.isSupported()) {
+      const n = new Notification({ title: title || 'LAN-HR Enterprise', body: body || '' });
+      n.on('click', () => openWorkspaceWindow());
+      n.show();
+    }
+  } catch {}
+});
 
 ipcMain.handle('get-desktop-source', async () => {
   const sources = await desktopCapturer.getSources({ types: ['screen'] });

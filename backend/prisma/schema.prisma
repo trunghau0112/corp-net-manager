@@ -355,3 +355,15 @@ model EmployeeDocument {
   uploadedById String?
   createdAt    DateTime @default(now())
 }
+
+model CompanyHoliday {
+  id          String   @id @default(cuid())
+  date        String   // YYYY-MM-DD
+  endDate     String?  // Optional range end YYYY-MM-DD
+  name        String
+  type        String   @default("HOLIDAY") // HOLIDAY | COMPANY_OFF | TEAM_EVENT | WORK_OVERRIDE
+  isPaid      Boolean  @default(true)
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+}

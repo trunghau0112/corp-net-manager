@@ -4,8 +4,10 @@ import React, { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 import {
   LayoutDashboard,
-  MessageSquare,
+  Inbox,
   CalendarDays,
+  CalendarRange,
+  MessageSquare,
   FileSpreadsheet,
   MapPin,
   Users,
@@ -13,11 +15,14 @@ import {
   LogOut,
   Menu,
   Bell,
+  Search,
   X,
 } from 'lucide-react';
 import { apiFetch, getSocketConfig } from '@/lib/api';
 import LoginView from '@/components/LoginView';
 import DashboardView from '@/components/DashboardView';
+import ApprovalsView from '@/components/ApprovalsView';
+import CalendarView from '@/components/CalendarView';
 import ChatView from '@/components/ChatView';
 import LeaveAndRequestsView from '@/components/LeaveAndRequestsView';
 import PayrollAndAttendanceView from '@/components/PayrollAndAttendanceView';
@@ -25,7 +30,7 @@ import SaleCheckinView from '@/components/SaleCheckinView';
 import NetworkAndItView from '@/components/NetworkAndItView';
 import StaffManagementView from '@/components/StaffManagementView';
 
-type TabKey = 'dashboard' | 'chat' | 'leaves' | 'payroll' | 'sale' | 'staff' | 'network';
+type TabKey = 'dashboard' | 'approvals' | 'calendar' | 'chat' | 'leaves' | 'payroll' | 'sale' | 'staff' | 'network';
 
 interface NotificationItem {
   id: string;
@@ -46,6 +51,8 @@ export default function HomePage() {
   const [toastMsg, setToastMsg] = useState<{ text: string; tab: TabKey } | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState('');
   const [oldPw, setOldPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [pwErr, setPwErr] = useState('');
@@ -149,10 +156,31 @@ export default function HomePage() {
       }
     });
 
+    socket.on('proactive_nudge', (ev: any) => {
+      if (ev?.targetUserId === user.id) {
+        pushNotif(`${ev.title}: ${ev.body}`, 'dashboard');
+      }
+    });
+
     return () => {
       socket.disconnect();
     };
   }, [user?.id]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+        setCmdQuery('');
+      }
+      if (e.key === 'Escape') {
+        setCmdOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -201,6 +229,18 @@ export default function HomePage() {
       key: 'dashboard',
       label: 'Tổng Quan',
       icon: LayoutDashboard,
+      roles: ['SUPER_ADMIN', 'IT_HELPDESK', 'HR', 'LEADER', 'STAFF', 'FIELD_SALE'],
+    },
+    {
+      key: 'approvals',
+      label: 'Hộp Thư Phê Duyệt',
+      icon: Inbox,
+      roles: ['SUPER_ADMIN', 'HR', 'LEADER', 'IT_HELPDESK'],
+    },
+    {
+      key: 'calendar',
+      label: 'Lịch Công Ty',
+      icon: CalendarRange,
       roles: ['SUPER_ADMIN', 'IT_HELPDESK', 'HR', 'LEADER', 'STAFF', 'FIELD_SALE'],
     },
     {
@@ -355,6 +395,11 @@ export default function HomePage() {
                     {pendingLeaveCount}
                   </span>
                 )}
+                {item.key === 'approvals' && pendingLeaveCount + pendingUserReqCount > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-red-500 text-white tabular-nums">
+                    {pendingLeaveCount + pendingUserReqCount}
+                  </span>
+                )}
                 {item.key === 'staff' && pendingUserReqCount > 0 && (
                   <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-red-500 text-white tabular-nums">
                     {pendingUserReqCount}
@@ -391,6 +436,20 @@ export default function HomePage() {
             </h1>
           </div>
           <div className="flex items-center gap-3 text-xs relative">
+            <button
+              type="button"
+              onClick={() => {
+                setCmdOpen(true);
+                setCmdQuery('');
+              }}
+              className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500 text-xs transition"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>Tìm nhanh chức năng...</span>
+              <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-white border border-slate-200 rounded text-slate-600">
+                Ctrl+K
+              </kbd>
+            </button>
             <span className="hidden sm:inline-block px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-medium">
               {user.department?.name || 'Toàn công ty'}
             </span>
@@ -503,7 +562,9 @@ export default function HomePage() {
               <span>{toastMsg.text}</span>
             </div>
           )}
-          {activeTab === 'dashboard' && <DashboardView currentUser={user} onNavigate={setActiveTab} />}
+          {activeTab === 'dashboard' && <DashboardView currentUser={user} onNavigate={(t: any) => setActiveTab(t)} />}
+          {activeTab === 'approvals' && <ApprovalsView currentUser={user} />}
+          {activeTab === 'calendar' && <CalendarView currentUser={user} />}
           {activeTab === 'chat' && <ChatView currentUser={user} />}
           {activeTab === 'leaves' && <LeaveAndRequestsView currentUser={user} />}
           {activeTab === 'payroll' && <PayrollAndAttendanceView currentUser={user} />}
@@ -511,6 +572,57 @@ export default function HomePage() {
           {activeTab === 'staff' && <StaffManagementView currentUser={user} />}
           {activeTab === 'network' && <NetworkAndItView currentUser={user} />}
         </main>
+
+        {/* Ctrl+K Command Palette */}
+        {cmdOpen && (
+          <div
+            onClick={() => setCmdOpen(false)}
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-start justify-center pt-20 p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden"
+            >
+              <div className="flex items-center gap-2.5 px-4 py-3 border-b border-slate-200">
+                <Search className="w-4 h-4 text-slate-400" />
+                <input
+                  autoFocus
+                  type="text"
+                  value={cmdQuery}
+                  onChange={(e) => setCmdQuery(e.target.value)}
+                  placeholder="Gõ tên màn hình hoặc chức năng (VD: Lịch, Phê duyệt, Lương, Ticket)..."
+                  className="flex-1 text-sm outline-none bg-transparent text-slate-900"
+                />
+                <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-slate-100 rounded text-slate-500">ESC</kbd>
+              </div>
+              <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 p-2">
+                {allowedNav
+                  .filter((n) =>
+                    !cmdQuery.trim()
+                      ? true
+                      : n.label.toLowerCase().includes(cmdQuery.trim().toLowerCase()),
+                  )
+                  .map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.key}
+                        onClick={() => {
+                          setActiveTab(item.key);
+                          setCmdOpen(false);
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-blue-50 text-left text-xs font-semibold text-slate-800 transition"
+                      >
+                        <Icon className="w-4 h-4 text-blue-600" />
+                        <span className="flex-1">{item.label}</span>
+                        <span className="text-[10px] text-slate-400">Đi tới</span>
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

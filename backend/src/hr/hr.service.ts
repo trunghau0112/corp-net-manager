@@ -107,7 +107,7 @@ export class HrService {
       include: { department: true },
     });
 
-    // Auto-add new user to "Toàn Công Ty" chat room
+    // Auto-add new user to "Toàn Công Ty" chat room + Department group chat + Default annual quota
     const generalRoom = await this.prisma.chatRoom.findFirst({ where: { name: 'Toàn Công Ty' } });
     if (generalRoom) {
       await this.prisma.chatMember.upsert({
@@ -116,6 +116,32 @@ export class HrService {
         create: { roomId: generalRoom.id, userId: user.id, role: 'MEMBER' },
       });
     }
+    if (user.department) {
+      let deptRoom = await this.prisma.chatRoom.findFirst({
+        where: { type: 'GROUP', name: `Team ${user.department.name}` },
+      });
+      if (!deptRoom) {
+        deptRoom = await this.prisma.chatRoom.create({
+          data: { type: 'GROUP', name: `Team ${user.department.name}`, createdById: user.id },
+        });
+      }
+      await this.prisma.chatMember.upsert({
+        where: { roomId_userId: { roomId: deptRoom.id, userId: user.id } },
+        update: {},
+        create: { roomId: deptRoom.id, userId: user.id, role: 'MEMBER' },
+      });
+    }
+    const yearEnd = new Date(new Date().getFullYear(), 11, 31, 23, 59, 59);
+    await this.prisma.leaveQuota.create({
+      data: {
+        userId: user.id,
+        totalDays: 12,
+        usedDays: 0,
+        expiresAt: yearEnd,
+        grantedById: 'system',
+        note: `Quỹ phép năm mặc định (${new Date().getFullYear()})`,
+      },
+    });
 
     const { passwordHash: _, ...safe } = user;
     return safe;
@@ -901,5 +927,354 @@ export class HrService {
       data: { mobileDeviceId: null },
     });
     return { success: true };
+  }
+
+  // ==========================================
+  // COMPANY CALENDAR & ALTERNATING SATURDAY
+  // ==========================================
+  async getScheduleRule() {
+    const rows = await this.prisma.systemSetting.findMany({
+      where: { key: { in: ['work_schedule_saturday_mode', 'work_schedule_saturday_anchor'] } },
+    });
+    const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    return {
+      saturdayMode: (map.work_schedule_saturday_mode || 'ALTERNATING_SAT') as
+        | 'EVERY_SAT_OFF'
+        | 'EVERY_SAT_WORK'
+        | 'ALTERNATING_SAT',
+      saturdayAnchor: map.work_schedule_saturday_anchor || '2026-12-26',
+    };
+  }
+
+  async updateScheduleRule(dto: { saturdayMode: string; saturdayAnchor?: string }) {
+    await this.prisma.systemSetting.upsert({
+      where: { key: 'work_schedule_saturday_mode' },
+      update: { value: dto.saturdayMode },
+      create: { key: 'work_schedule_saturday_mode', value: dto.saturdayMode },
+    });
+    if (dto.saturdayAnchor) {
+      await this.prisma.systemSetting.upsert({
+        where: { key: 'work_schedule_saturday_anchor' },
+        update: { value: dto.saturdayAnchor },
+        create: { key: 'work_schedule_saturday_anchor', value: dto.saturdayAnchor },
+      });
+    }
+    this.emitEvent('calendar_updated', { updatedAt: new Date().toISOString() });
+    return this.getScheduleRule();
+  }
+
+  private checkSaturdayWork(dateStr: string, mode: string, anchorStr: string): boolean {
+    if (mode === 'EVERY_SAT_WORK') return true;
+    if (mode === 'EVERY_SAT_OFF') return false;
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const [ay, am, ad] = anchorStr.split('-').map(Number);
+    const dUtc = Date.UTC(y, m - 1, d);
+    const aUtc = Date.UTC(ay, am - 1, ad);
+    const diffDays = Math.round((dUtc - aUtc) / 86400000);
+    const mod = ((diffDays % 14) + 14) % 14;
+    return mod === 0;
+  }
+
+  async isWorkingDay(dateStr: string): Promise<boolean> {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    const dow = dt.getDay();
+    if (dow === 0) return false;
+    const holiday = await this.prisma.companyHoliday.findFirst({
+      where: {
+        date: { lte: dateStr },
+        OR: [{ endDate: null, date: dateStr }, { endDate: { gte: dateStr } }],
+      },
+    });
+    if (holiday) {
+      return holiday.type === 'WORK_OVERRIDE';
+    }
+    if (dow === 6) {
+      const rule = await this.getScheduleRule();
+      return this.checkSaturdayWork(dateStr, rule.saturdayMode, rule.saturdayAnchor);
+    }
+    return true;
+  }
+
+  async getCompanyCalendar(month: number, year: number, currentUser: any) {
+    const rule = await this.getScheduleRule();
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const monthPrefix = `${year}-${String(month).padStart(2, '0')}`;
+    const monthStart = `${monthPrefix}-01`;
+    const monthEnd = `${monthPrefix}-${String(daysInMonth).padStart(2, '0')}`;
+
+    const holidays = await this.prisma.companyHoliday.findMany({
+      orderBy: { date: 'asc' },
+    });
+
+    const leaveWhere: any = {
+      status: { in: ['APPROVED', 'PENDING_LEADER', 'PENDING_HR'] },
+      startDate: { lte: monthEnd },
+      endDate: { gte: monthStart },
+    };
+    if (['STAFF', 'FIELD_SALE'].includes(currentUser.role)) {
+      leaveWhere.OR = [
+        { userId: currentUser.id },
+        { status: 'APPROVED', user: { departmentId: currentUser.departmentId } },
+      ];
+    } else if (currentUser.role === 'LEADER') {
+      leaveWhere.user = { departmentId: currentUser.departmentId };
+    }
+
+    const leaves = await this.prisma.leaveRequest.findMany({
+      where: leaveWhere,
+      include: { user: { select: { id: true, fullName: true, employeeCode: true, department: true } } },
+    });
+
+    const days = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${monthPrefix}-${String(d).padStart(2, '0')}`;
+      const dt = new Date(year, month - 1, d);
+      const dow = dt.getDay();
+      const isSunday = dow === 0;
+      const isSaturday = dow === 6;
+      const isWorkingSaturday = isSaturday
+        ? this.checkSaturdayWork(dateStr, rule.saturdayMode, rule.saturdayAnchor)
+        : false;
+      const holiday = holidays.find((h) => {
+        const end = h.endDate || h.date;
+        return dateStr >= h.date && dateStr <= end;
+      });
+      const isWorkDay =
+        !isSunday &&
+        (!isSaturday || isWorkingSaturday) &&
+        (!holiday || holiday.type === 'WORK_OVERRIDE');
+
+      const dayLeaves = leaves
+        .filter((l) => dateStr >= l.startDate && dateStr <= l.endDate)
+        .map((l) => ({
+          id: l.id,
+          userId: l.userId,
+          fullName: l.user?.fullName,
+          category: l.category,
+          status: l.status,
+        }));
+
+      days.push({
+        date: dateStr,
+        dayOfWeek: dow,
+        isSunday,
+        isSaturday,
+        isWorkingSaturday,
+        isWorkDay,
+        holiday: holiday || null,
+        leaves: dayLeaves,
+      });
+    }
+
+    return { month, year, rule, holidays, days };
+  }
+
+  async createCompanyHoliday(
+    dto: { date: string; endDate?: string; name: string; type?: string; isPaid?: boolean; note?: string },
+    actorId: string,
+  ) {
+    if (!dto.date || !dto.name?.trim()) {
+      throw new BadRequestException('Vui lòng nhập ngày và tên ngày nghỉ / sự kiện');
+    }
+    const created = await this.prisma.companyHoliday.create({
+      data: {
+        date: dto.date,
+        endDate: dto.endDate || null,
+        name: dto.name.trim(),
+        type: dto.type || 'HOLIDAY',
+        isPaid: dto.isPaid ?? true,
+        note: dto.note || null,
+        createdById: actorId,
+      },
+    });
+    this.emitEvent('calendar_updated', { id: created.id });
+    return created;
+  }
+
+  async deleteCompanyHoliday(id: string) {
+    await this.prisma.companyHoliday.delete({ where: { id } }).catch(() => {
+      throw new NotFoundException('Không tìm thấy ngày nghỉ');
+    });
+    this.emitEvent('calendar_updated', { id });
+    return { success: true };
+  }
+
+  // ==========================================
+  // UNIFIED APPROVAL INBOX WITH SMART CONTEXT
+  // ==========================================
+  async getUnifiedApprovals(currentUser: any) {
+    const isLeader = currentUser.role === 'LEADER';
+    const isHrOrAdmin = ['HR', 'SUPER_ADMIN'].includes(currentUser.role);
+    const isItOrAdmin = ['IT_HELPDESK', 'SUPER_ADMIN'].includes(currentUser.role);
+
+    const items: any[] = [];
+    const monthPrefix = new Date().toISOString().slice(0, 7);
+
+    if (isLeader || isHrOrAdmin) {
+      const targetStatus = isLeader ? 'PENDING_LEADER' : 'PENDING_HR';
+      const leaveWhere: any = { status: targetStatus };
+      if (isLeader) leaveWhere.user = { departmentId: currentUser.departmentId };
+
+      const leaves = await this.prisma.leaveRequest.findMany({
+        where: leaveWhere,
+        include: {
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              employeeCode: true,
+              departmentId: true,
+              department: true,
+              leaveQuotas: true,
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      for (const l of leaves) {
+        const [concurrentCount, monthLateCount] = await Promise.all([
+          l.user.departmentId
+            ? this.prisma.leaveRequest.count({
+                where: {
+                  id: { not: l.id },
+                  userId: { not: l.userId },
+                  status: { in: ['APPROVED', 'PENDING_LEADER', 'PENDING_HR'] },
+                  startDate: { lte: l.endDate },
+                  endDate: { gte: l.startDate },
+                  user: { departmentId: l.user.departmentId },
+                },
+              })
+            : Promise.resolve(0),
+          this.prisma.attendanceLog.count({
+            where: { userId: l.userId, date: { startsWith: monthPrefix }, status: 'LATE' },
+          }),
+        ]);
+        const remainingLeave = l.user.leaveQuotas
+          .filter((q) => !q.expiresAt || q.expiresAt >= new Date())
+          .reduce((s, q) => s + Math.max(0, q.totalDays - q.usedDays), 0);
+
+        items.push({
+          id: l.id,
+          kind: 'LEAVE',
+          title: l.category === 'CLIENT_VISIT_OUT' ? 'Xin đi gặp khách hàng (4G/5G)' : `Đơn nghỉ phép (${l.category})`,
+          requesterName: l.user.fullName,
+          requesterCode: l.user.employeeCode,
+          departmentName: l.user.department?.name || '-',
+          status: l.status,
+          createdAt: l.createdAt,
+          payload: l,
+          context: {
+            teamConcurrentLeaves: concurrentCount,
+            monthLateCount,
+            remainingLeaveDays: remainingLeave,
+          },
+        });
+      }
+
+      const corrWhere: any = { status: targetStatus };
+      if (isLeader) corrWhere.user = { departmentId: currentUser.departmentId };
+      const corrs = await this.prisma.timeCorrectionRequest.findMany({
+        where: corrWhere,
+        include: {
+          user: { select: { id: true, fullName: true, employeeCode: true, department: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      for (const c of corrs) {
+        const [monthLateCount, existingLog] = await Promise.all([
+          this.prisma.attendanceLog.count({
+            where: { userId: c.userId, date: { startsWith: monthPrefix }, status: 'LATE' },
+          }),
+          this.prisma.attendanceLog.findUnique({
+            where: { userId_date: { userId: c.userId, date: c.targetDate } },
+          }),
+        ]);
+        items.push({
+          id: c.id,
+          kind: 'TIME_CORRECTION',
+          title: `Xin chỉnh sửa giờ công (${c.targetDate})`,
+          requesterName: c.user.fullName,
+          requesterCode: c.user.employeeCode,
+          departmentName: c.user.department?.name || '-',
+          status: c.status,
+          createdAt: c.createdAt,
+          payload: c,
+          context: {
+            monthLateCount,
+            existingCheckIn: existingLog?.checkInAt || null,
+            existingCheckOut: existingLog?.checkOutAt || null,
+          },
+        });
+      }
+    }
+
+    if (isHrOrAdmin) {
+      const userReqs = await this.prisma.userCreationRequest.findMany({
+        where: { status: 'PENDING' },
+        orderBy: { createdAt: 'desc' },
+      });
+      for (const ur of userReqs) {
+        items.push({
+          id: ur.id,
+          kind: 'USER_CREATION',
+          title: `Yêu cầu cấp tài khoản mới: ${ur.fullName}`,
+          requesterName: ur.fullName,
+          requesterCode: ur.role,
+          departmentName: ur.allowExternalAccess ? 'Cho phép 4G/5G' : 'Chỉ LAN',
+          status: ur.status,
+          createdAt: ur.createdAt,
+          payload: ur,
+          context: {},
+        });
+      }
+    }
+
+    if (isItOrAdmin || isLeader) {
+      const devReqs = await this.prisma.deviceChangeRequest.findMany({
+        where: { status: 'PENDING' },
+        orderBy: { createdAt: 'desc' },
+      });
+      for (const dr of devReqs) {
+        items.push({
+          id: dr.id,
+          kind: 'DEVICE_CHANGE',
+          title: `Yêu cầu đổi máy PC: ${dr.hostname}`,
+          requesterName: dr.hostname,
+          requesterCode: dr.ipAddress,
+          departmentName: 'Thiết bị LAN',
+          status: dr.status,
+          createdAt: dr.createdAt,
+          payload: dr,
+          context: {},
+        });
+      }
+    }
+
+    if (isItOrAdmin) {
+      const pwReqs = await this.prisma.passwordResetRequest.findMany({
+        where: { status: 'PENDING' },
+        orderBy: { createdAt: 'desc' },
+      });
+      for (const pr of pwReqs) {
+        items.push({
+          id: pr.id,
+          kind: 'PASSWORD_RESET',
+          title: `Yêu cầu cấp lại mật khẩu: ${pr.username}`,
+          requesterName: pr.username,
+          requesterCode: 'Quên MK',
+          departmentName: 'IT Helpdesk',
+          status: pr.status,
+          createdAt: pr.createdAt,
+          payload: pr,
+          context: {},
+        });
+      }
+    }
+
+    items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return items;
   }
 }

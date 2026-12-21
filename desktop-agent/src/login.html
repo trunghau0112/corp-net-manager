@@ -329,6 +329,29 @@
       });
 
       socket.on('remote_stop', () => stopRemoteSession(false));
+
+      socket.on('proactive_nudge', (ev) => {
+        if (!ev) return;
+        window.lanHrAgent.showOsNotification({ title: ev.title, body: ev.body });
+      });
+
+      socket.on('hr_request_created', (ev) => {
+        if (ev?.fullName) {
+          window.lanHrAgent.showOsNotification({
+            title: 'Yêu cầu nhân sự mới',
+            body: `${ev.fullName} vừa gửi một yêu cầu mới cần duyệt.`,
+          });
+        }
+      });
+
+      socket.on('ticket_created', (t) => {
+        if (t?.title) {
+          window.lanHrAgent.showOsNotification({
+            title: 'Ticket IT mới',
+            body: `${t.user?.fullName || 'Nhân viên'}: ${t.title}`,
+          });
+        }
+      });
     }
 
     (async () => {
