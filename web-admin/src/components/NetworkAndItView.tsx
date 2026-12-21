@@ -570,7 +570,7 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {['HR', 'SUPER_ADMIN'].includes(currentUser.role) &&
+                    {['HR', 'IT_HELPDESK', 'SUPER_ADMIN'].includes(currentUser.role) &&
                       t.title.startsWith('[Cấp User Mới]') &&
                       t.status !== 'RESOLVED' && (
                         <button

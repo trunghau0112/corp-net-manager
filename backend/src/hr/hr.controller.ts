@@ -39,7 +39,7 @@ export class HrController {
     return this.hrService.listUsers(req.user, { departmentId, search });
   }
 
-  @Roles('HR', 'SUPER_ADMIN')
+  @Roles('HR', 'IT_HELPDESK', 'SUPER_ADMIN')
   @Post('users')
   createUser(@Body() body: any) {
     return this.hrService.createUser(body);
