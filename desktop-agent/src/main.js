@@ -138,15 +138,25 @@ app.whenReady().then(async () => {
   tray.setToolTip('LAN-HR Enterprise Agent');
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Mở LAN-HR Agent (QR & Remote)', click: () => mainWindow?.show() },
-      { label: 'Mở Web Workspace', click: () => openWorkspaceWindow() },
+      { label: 'Mở LAN-HR Agent (QR & Check-in)', click: () => mainWindow?.show() },
+      { label: 'Mở Workspace làm việc', click: () => openWorkspaceWindow() },
       { type: 'separator' },
       {
-        label: 'Thoát hoàn toàn',
-        click: () => {
-          app.isQuitting = true;
-          if (psInputProc) psInputProc.kill();
-          app.quit();
+        label: 'Thoát (Chỉ IT / Admin)',
+        click: async () => {
+          const res = await dialog.showMessageBox(mainWindow, {
+            type: 'warning',
+            buttons: ['Hủy', 'Xác nhận thoát (IT)'],
+            defaultId: 0,
+            title: 'Bảo vệ tiến trình LAN-HR',
+            message: 'Ứng dụng này được yêu cầu chạy liên tục trong giờ làm việc.',
+            detail: 'Nếu bạn cần hỗ trợ kỹ thuật hoặc thoát ứng dụng, vui lòng liên hệ bộ phận IT.',
+          });
+          if (res.response === 1 && !app.isPackaged) {
+            app.isQuitting = true;
+            if (psInputProc) psInputProc.kill();
+            app.quit();
+          }
         },
       },
     ]),
