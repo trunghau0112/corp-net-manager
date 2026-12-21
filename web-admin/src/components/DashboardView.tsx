@@ -416,8 +416,12 @@ export default function DashboardView({
           className="bg-white border border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 rounded-xl p-3.5 text-left transition flex items-center justify-between"
         >
           <div>
-            <div className="text-xs font-bold text-slate-900">Báo Hỗ Trợ IT</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Ticket & Remote Support</div>
+            <div className="text-xs font-bold text-slate-900">
+              {isItOrAdmin ? 'Mạng LAN & Xử Lý Ticket' : 'Báo Hỗ Trợ IT'}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              {isItOrAdmin ? 'Quản lý máy, Remote & Ticket' : 'Ticket & Remote Support'}
+            </div>
           </div>
           <Shield className="w-4 h-4 text-indigo-600 shrink-0" />
         </button>

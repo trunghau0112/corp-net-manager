@@ -599,6 +599,7 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
             Ẩn Ticket đã xong
           </label>
         </div>
+        {!isItOrAdmin && (
         <form onSubmit={submitTicket} className="space-y-3 bg-slate-50/70 p-4 rounded-xl border border-slate-200">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
@@ -706,6 +707,7 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
             </div>
           )}
         </form>
+        )}
         <div className="divide-y divide-slate-200 text-xs">
           {tickets
             .filter((t) => !hideResolved || t.status !== 'RESOLVED')
