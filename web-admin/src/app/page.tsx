@@ -251,9 +251,9 @@ export default function HomePage() {
     },
     {
       key: 'sale',
-      label: 'Check-in Sale / QR',
+      label: ['FIELD_SALE', 'LEADER'].includes(user.role) ? 'Check-in Sales / QR' : 'Check-in / Quét QR',
       icon: MapPin,
-      roles: ['SUPER_ADMIN', 'LEADER', 'HR', 'FIELD_SALE', 'STAFF'],
+      roles: ['SUPER_ADMIN', 'LEADER', 'HR', 'IT_HELPDESK', 'FIELD_SALE', 'STAFF'],
     },
     {
       key: 'leaves',
@@ -265,7 +265,7 @@ export default function HomePage() {
       key: 'payroll',
       label: 'Chấm Công & Lương',
       icon: FileSpreadsheet,
-      roles: ['SUPER_ADMIN', 'HR', 'LEADER', 'STAFF', 'FIELD_SALE'],
+      roles: ['SUPER_ADMIN', 'HR', 'IT_HELPDESK', 'LEADER', 'STAFF', 'FIELD_SALE'],
     },
     {
       key: 'staff',

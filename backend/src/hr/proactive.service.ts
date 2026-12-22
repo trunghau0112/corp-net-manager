@@ -37,7 +37,7 @@ export class ProactiveService implements OnModuleInit, OnModuleDestroy {
     if (hhmm >= 8 * 60 + 40 && hhmm < 9 * 60 && this.lastMorningCheckDate !== todayStr) {
       this.lastMorningCheckDate = todayStr;
       const activeUsers = await this.prisma.user.findMany({
-        where: { isActive: true, role: { in: ['STAFF', 'FIELD_SALE', 'LEADER'] } },
+        where: { isActive: true, role: { in: ['STAFF', 'FIELD_SALE', 'LEADER', 'HR', 'IT_HELPDESK'] } },
         select: { id: true, fullName: true },
       });
       const logsToday = await this.prisma.attendanceLog.findMany({
