@@ -101,13 +101,15 @@ function getHardwareInfo() {
   };
 }
 
+const AGENT_VERSION = require('../package.json').version || '1.0.5';
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 480,
     height: 680,
     minWidth: 440,
     minHeight: 580,
-    title: 'LAN-HR Desktop Agent',
+    title: `LAN-HR Desktop Agent v${AGENT_VERSION}`,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -123,7 +125,7 @@ function createWindow() {
         await mainWindow.loadURL(`${SERVER_API}/agent-ui/login.html`);
         return;
       }
-    } catch {}
+    } catch { }
     await mainWindow.loadFile(path.join(__dirname, 'login.html'));
   })();
 
@@ -317,9 +319,24 @@ app.whenReady().then(async () => {
     'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAH0lEQVQ4T2NkYGD4z0ABYBw1YNSAUQOGDgYGBgYGAAnQAx/x2N0SAAAAAElFTkSuQmCC';
   const icon = nativeImage.createFromBuffer(Buffer.from(trayPngBase64, 'base64'));
   tray = new Tray(icon);
-  tray.setToolTip('LAN-HR Enterprise Agent');
+  tray.setToolTip(`LAN-HR Enterprise Agent v${AGENT_VERSION}`);
   tray.setContextMenu(
     Menu.buildFromTemplate([
+      { label: `Phiên bản: v${AGENT_VERSION}`, enabled: false },
+      {
+        label: 'Kiểm tra cập nhật ngay',
+        click: async () => {
+          const updated = await checkAndSelfUpdate();
+          if (!updated) {
+            dialog.showMessageBox(mainWindow, {
+              type: 'info',
+              title: 'Cập nhật LAN-HR',
+              message: `Bạn đang dùng phiên bản mới nhất (v${AGENT_VERSION}).`,
+            });
+          }
+        },
+      },
+      { type: 'separator' },
       { label: 'Mở LAN-HR Agent (QR & Check-in)', click: () => mainWindow?.show() },
       { label: 'Mở Workspace làm việc', click: () => openWorkspaceWindow() },
       { type: 'separator' },
