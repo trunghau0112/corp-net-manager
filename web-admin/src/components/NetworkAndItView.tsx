@@ -21,7 +21,6 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
   const [assets, setAssets] = useState<any[]>([]);
   const [allUsers, setAllUsers] = useState<any[]>([]);
   const [settings, setSettings] = useState<Record<string, string>>({});
-  const [customExitPin, setCustomExitPin] = useState('');
   const [health, setHealth] = useState<any>(null);
   const [msg, setMsg] = useState('');
 
@@ -348,34 +347,6 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
             <span className="px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 font-mono text-sm font-bold text-slate-900 tracking-widest">
               {settings.it_exit_pin || 'Chưa tạo'}
             </span>
-            <input
-              type="text"
-              value={customExitPin}
-              onChange={(e) => setCustomExitPin(e.target.value)}
-              placeholder="Nhập mã tự chọn..."
-              className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs w-32 font-mono"
-            />
-            <button
-              type="button"
-              onClick={async () => {
-                const pinVal = customExitPin.trim();
-                if (!pinVal) return;
-                try {
-                  await apiFetch('/api/devices/settings', {
-                    method: 'POST',
-                    body: JSON.stringify({ key: 'it_exit_pin', value: pinVal }),
-                  });
-                  setCustomExitPin('');
-                  setMsg(`Đã đổi Mã thoát Desktop thành: ${pinVal}`);
-                  load();
-                } catch (e: any) {
-                  setMsg(`Lỗi đổi mã: ${e.message}`);
-                }
-              }}
-              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold"
-            >
-              Lưu mã này
-            </button>
             <button
               type="button"
               onClick={async () => {
@@ -385,6 +356,7 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
                     method: 'POST',
                     body: JSON.stringify({ key: 'it_exit_pin', value: newPin }),
                   });
+                  setSettings((prev) => ({ ...prev, it_exit_pin: newPin }));
                   setMsg(`Đã tạo Mã thoát Desktop mới: ${newPin}`);
                   load();
                 } catch (e: any) {
