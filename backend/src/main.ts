@@ -40,6 +40,9 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.enableCors({ origin: true, credentials: true });
   app.useStaticAssets(path.join(process.cwd(), 'uploads'), { prefix: '/uploads/' });
+  app.useStaticAssets(path.resolve(process.cwd(), '..', 'desktop-agent', 'src'), {
+    prefix: '/agent-ui/',
+  });
 
   const port = process.env.PORT || 4000;
   await app.listen(port, '0.0.0.0');

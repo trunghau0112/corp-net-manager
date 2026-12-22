@@ -99,7 +99,9 @@ function createWindow() {
     },
   });
 
-  mainWindow.loadFile(path.join(__dirname, 'login.html'));
+  mainWindow.loadURL(`${SERVER_API}/agent-ui/login.html`).catch(() => {
+    mainWindow.loadFile(path.join(__dirname, 'login.html'));
+  });
 
   mainWindow.on('close', (e) => {
     if (!app.isQuitting) {

@@ -154,36 +154,6 @@ export default function LoginView({ onSuccess }: LoginViewProps) {
               <KeyRound className="w-3.5 h-3.5" />
               Quên mật khẩu? Xin cấp lại cho IT
             </button>
-            <span className="text-slate-400 font-mono">MK mặc định: 123456</span>
-          </div>
-
-          {/* Quick Test Accounts */}
-          <div className="mt-6 pt-5 border-t border-slate-100">
-            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2">
-              Tài khoản mẫu (Test nhanh phân quyền):
-            </p>
-            <div className="grid grid-cols-3 gap-1.5">
-              {[
-                { label: 'Dev Admin', u: 'admin' },
-                { label: 'IT Helpdesk', u: 'helpdesk' },
-                { label: 'HR Nhân sự', u: 'hr' },
-                { label: 'Leader Hậu', u: 'trantrunghau' },
-                { label: 'Sale Duyên', u: 'hanhduyen' },
-                { label: 'NV Dũng', u: 'anhdung' },
-              ].map((acc) => (
-                <button
-                  key={acc.u}
-                  type="button"
-                  onClick={() => {
-                    setUsername(acc.u);
-                    setPassword('123456');
-                  }}
-                  className="px-2 py-1.5 text-xs rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-medium truncate"
-                >
-                  {acc.label}
-                </button>
-              ))}
-            </div>
           </div>
         </div>
       </div>
