@@ -647,7 +647,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
               <tr>
-                <th className="px-4 py-2.5">Mã NV</th>
+                <th className="px-4 py-2.5">Mã NV / Tài khoản</th>
                 <th className="px-4 py-2.5">Họ và tên</th>
                 <th className="px-4 py-2.5">Nhóm / Phòng</th>
                 <th className="px-4 py-2.5">Vai trò</th>
@@ -676,7 +676,10 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
                 })
                 .map((u) => (
                 <tr key={u.id} className={`hover:bg-slate-50 ${!u.isActive ? 'bg-red-50/40' : ''}`}>
-                  <td className="px-4 py-2.5 font-mono text-slate-500">{u.employeeCode}</td>
+                  <td className="px-4 py-2.5 font-mono text-slate-500">
+                    <div className="font-semibold text-slate-700">{u.employeeCode}</div>
+                    <div className="text-[11px] text-blue-600">{u.username}</div>
+                  </td>
                   <td className="px-4 py-2.5 font-semibold text-slate-900">
                     <div>{u.fullName}</div>
                     {!u.isActive && (
@@ -974,6 +977,30 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
                     >
                       Lưu thay đổi
                     </button>
+
+                    <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                      <div className="text-xs font-bold text-slate-900">Tài khoản & Cấp lại mật khẩu</div>
+                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
+                        <div>Tên đăng nhập: <span className="font-mono font-bold text-blue-700">{activeUser.username}</span></div>
+                        <div className="text-[11px] text-slate-500">
+                          Mật khẩu được mã hóa một chiều (bcrypt) để bảo mật. Admin có thể cấp lại mật khẩu tạm 1 lần bên dưới:
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!confirm(`Cấp lại mật khẩu tạm 1 lần cho ${activeUser.fullName} (${activeUser.username})?`)) return;
+                          const res = await apiFetch(`/api/hr/users/${activeUser.id}/reset-password`, {
+                            method: 'POST',
+                            body: JSON.stringify({}),
+                          });
+                          setMsg(`Tài khoản: ${res.username} | MK tạm mới: ${res.tempPassword} (Bắt buộc đổi MK khi đăng nhập)`);
+                        }}
+                        className="w-full py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold"
+                      >
+                        Cấp lại mật khẩu tạm 1 lần
+                      </button>
+                    </div>
                   </form>
                 ) : (
                   <div className="space-y-4">

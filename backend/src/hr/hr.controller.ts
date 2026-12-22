@@ -65,6 +65,16 @@ export class HrController {
     return this.hrService.updateUser(id, body);
   }
 
+  @Roles('HR', 'IT_HELPDESK', 'SUPER_ADMIN')
+  @Post('users/:id/reset-password')
+  resetUserPassword(
+    @Param('id') id: string,
+    @Body() body: { password?: string },
+    @Req() req: any,
+  ) {
+    return this.hrService.resetUserPassword(id, req.user.id, body?.password);
+  }
+
   @Roles('HR', 'SUPER_ADMIN')
   @Post('users/:id/offboard')
   offboardUser(@Param('id') id: string, @Req() req: any) {

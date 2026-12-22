@@ -160,6 +160,32 @@ export class HrService {
     return safe;
   }
 
+  async resetUserPassword(id: string, actorId: string, customPassword?: string) {
+    const user = await this.prisma.user.findUnique({ where: { id } });
+    if (!user) throw new NotFoundException('Không tìm thấy nhân viên');
+    const tempPassword =
+      customPassword?.trim() || Math.random().toString(36).slice(-8).toUpperCase();
+    const passwordHash = await bcrypt.hash(tempPassword, 10);
+    await this.prisma.user.update({
+      where: { id },
+      data: { passwordHash, mustChangePassword: true },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId,
+        action: 'RESET_PASSWORD',
+        targetType: 'USER',
+        targetId: id,
+        detailsJson: JSON.stringify({ username: user.username }),
+      },
+    });
+    return {
+      username: user.username,
+      employeeCode: user.employeeCode,
+      tempPassword,
+    };
+  }
+
   async offboardUser(id: string, actorId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id },
