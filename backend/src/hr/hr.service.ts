@@ -94,20 +94,41 @@ export class HrService {
     shiftId?: string;
     allowExternalAccess?: boolean;
   }) {
+    const cleanCode = dto.employeeCode.trim();
+    const cleanUsername = dto.username.trim().toLowerCase();
+    const dup = await this.prisma.user.findFirst({
+      where: { OR: [{ employeeCode: cleanCode }, { username: cleanUsername }] },
+    });
+    if (dup) {
+      throw new BadRequestException(
+        dup.employeeCode === cleanCode
+          ? `Mã nhân viên "${cleanCode}" đã tồn tại`
+          : `Tên đăng nhập "${cleanUsername}" đã tồn tại`,
+      );
+    }
+
+    let resolvedShiftId: string | null = dto.shiftId || null;
+    if (!resolvedShiftId) {
+      const mainShift =
+        (await this.prisma.shift.findUnique({ where: { id: 'shift-main' } })) ||
+        (await this.prisma.shift.findFirst());
+      resolvedShiftId = mainShift?.id || null;
+    }
+
     const plainPassword = dto.password || '123456';
     const passwordHash = await bcrypt.hash(plainPassword, 10);
     const user = await this.prisma.user.create({
       data: {
-        employeeCode: dto.employeeCode.trim(),
-        username: dto.username.trim().toLowerCase(),
+        employeeCode: cleanCode,
+        username: cleanUsername,
         passwordHash,
         lastPlainPassword: plainPassword,
         fullName: dto.fullName.trim(),
-        phone: dto.phone,
-        cccdLast4: dto.cccdLast4,
+        phone: dto.phone || null,
+        cccdLast4: dto.cccdLast4 || null,
         role: dto.role,
         departmentId: dto.departmentId || null,
-        shiftId: dto.shiftId || 'shift-main',
+        shiftId: resolvedShiftId,
         allowExternalAccess: dto.allowExternalAccess ?? (dto.role === 'SUPER_ADMIN'),
         mustChangePassword: true,
       },

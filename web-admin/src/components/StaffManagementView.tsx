@@ -33,6 +33,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
   const [editForm, setEditForm] = useState({ fullName: '', username: '', phone: '', cccdLast4: '', role: 'STAFF', departmentId: '' });
   const [resetResult, setResetResult] = useState<{ username: string; tempPassword: string } | null>(null);
   const [copiedPwId, setCopiedPwId] = useState<string | null>(null);
+  const [drawerErr, setDrawerErr] = useState('');
 
   // Employee Documents Modal
   const [docUser, setDocUser] = useState<any>(null);
@@ -111,10 +112,25 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/api/hr/users', { method: 'POST', body: JSON.stringify(form) });
-    setShowCreate(false);
-    setMsg('Đã tạo tài khoản nhân viên mới (Mật khẩu mặc định: 123456)');
-    load();
+    setMsg('');
+    try {
+      await apiFetch('/api/hr/users', { method: 'POST', body: JSON.stringify(form) });
+      setShowCreate(false);
+      setForm({
+        employeeCode: '',
+        username: '',
+        fullName: '',
+        phone: '',
+        cccdLast4: '',
+        role: 'STAFF',
+        departmentId: '',
+        allowExternalAccess: false,
+      });
+      setMsg('Đã tạo tài khoản nhân viên mới (Mật khẩu mặc định: 123456)');
+      load();
+    } catch (err: any) {
+      setMsg(`Lỗi tạo nhân viên: ${err.message || 'Không thể tạo tài khoản'}`);
+    }
   };
 
   const handleToggleExternal = async (u: any) => {
@@ -199,6 +215,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
     setDocUser(u);
     setDrawerTab(tab);
     setResetResult(null);
+    setDrawerErr('');
     setEditForm({
       fullName: u.fullName || '',
       username: u.username || '',
@@ -216,9 +233,11 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
 
   const handleSaveEditUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editUser) return;
+    const target = editUser || docUser;
+    if (!target) return;
+    setDrawerErr('');
     try {
-      await apiFetch(`/api/hr/users/${editUser.id}`, {
+      await apiFetch(`/api/hr/users/${target.id}`, {
         method: 'PATCH',
         body: JSON.stringify({
           fullName: editForm.fullName.trim(),
@@ -236,6 +255,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
       setDocUser(null);
       load();
     } catch (err: any) {
+      setDrawerErr(err.message || 'Lỗi cập nhật thông tin');
       setMsg(`Lỗi cập nhật: ${err.message}`);
     }
   };
@@ -997,6 +1017,11 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
               </div>
 
               <div className="flex-1 overflow-y-auto p-5">
+                {drawerErr && (
+                  <div className="mb-3 p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+                    {drawerErr}
+                  </div>
+                )}
                 {drawerTab === 'INFO' && (isHrOrAdmin || isItOrAdmin) ? (
                   <form onSubmit={handleSaveEditUser} className="space-y-4">
                     <div>
