@@ -42,6 +42,20 @@ function discoverLanServer(timeoutMs = 1500) {
 let mainWindow = null;
 let workspaceWindow = null;
 let tray = null;
+
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (workspaceWindow && !workspaceWindow.isDestroyed() && workspaceWindow.isVisible()) {
+      workspaceWindow.focus();
+    } else if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
 let psInputProc = null;
 
 function ensureInputHelper() {
@@ -101,9 +115,17 @@ function createWindow() {
     },
   });
 
-  mainWindow.loadURL(`${SERVER_API}/agent-ui/login.html`).catch(() => {
-    mainWindow.loadFile(path.join(__dirname, 'login.html'));
-  });
+  (async () => {
+    try {
+      const check = await fetch(`${SERVER_API}/agent-ui/login.html`);
+      const ct = check.headers.get('content-type') || '';
+      if (check.ok && ct.includes('text/html')) {
+        await mainWindow.loadURL(`${SERVER_API}/agent-ui/login.html`);
+        return;
+      }
+    } catch {}
+    await mainWindow.loadFile(path.join(__dirname, 'login.html'));
+  })();
 
   mainWindow.on('close', (e) => {
     if (!app.isQuitting) {
@@ -331,7 +353,7 @@ ipcMain.handle('verify-exit-pin', async (_e, pin) => {
             '-Command',
             "Disable-ScheduledTask -TaskName 'LAN-HR-Watchdog' -ErrorAction SilentlyContinue | Out-Null",
           ], { detached: true, stdio: 'ignore' }).unref();
-        } catch {}
+        } catch { }
       }
       if (psInputProc) psInputProc.kill();
       app.quit();

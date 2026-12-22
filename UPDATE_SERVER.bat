@@ -10,6 +10,7 @@ echo [1/4] Dung cac tien trinh Server cu...
 taskkill /FI "WINDOWTITLE eq LAN-HR Backend*" /T /F >nul 2>nul
 taskkill /FI "WINDOWTITLE eq LAN-HR Web Admin*" /T /F >nul 2>nul
 taskkill /FI "WINDOWTITLE eq LAN-HR Tunnel*" /T /F >nul 2>nul
+powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 4000,3000 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }" >nul 2>nul
 
 echo [2/4] Keo code moi nhat tu GitHub...
 git pull origin main
