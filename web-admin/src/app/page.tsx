@@ -146,6 +146,12 @@ export default function HomePage() {
     const pushNotif = (text: string, tab: TabKey) => {
       playNotifySound();
       setToastMsg({ text, tab });
+      try {
+        const agent = (window as any).lanHrAgent;
+        if (agent?.showOsNotification) {
+          agent.showOsNotification({ title: 'CorpNet Workspace', body: text });
+        }
+      } catch {}
       setNotifications((prev) => [
         {
           id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
