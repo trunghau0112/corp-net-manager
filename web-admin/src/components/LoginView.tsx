@@ -155,7 +155,7 @@ export default function LoginView({ onSuccess }: LoginViewProps) {
               Quên mật khẩu? Xin cấp lại cho IT
             </button>
             <a
-              href="/agent-dist/LAN-HR-Desktop-Agent-win64.zip"
+              href="/api/download-agent-zip"
               className="text-slate-600 hover:text-slate-900 font-semibold inline-flex items-center gap-1 underline"
             >
               <Monitor className="w-3.5 h-3.5" />

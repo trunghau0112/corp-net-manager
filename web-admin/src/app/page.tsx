@@ -464,7 +464,7 @@ export default function HomePage() {
 
         <div className="p-3 border-t border-slate-800 space-y-1">
           <a
-            href="/agent-dist/LAN-HR-Desktop-Agent-win64.zip"
+            href="/api/download-agent-zip"
             className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-blue-400 hover:bg-slate-800 hover:text-blue-300"
           >
             <Download className="w-4 h-4" />

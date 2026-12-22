@@ -30,6 +30,7 @@ powershell -NoProfile -Command ^
   "Remove-Item -Recurse -Force $outDir -ErrorAction SilentlyContinue; " ^
   "New-Item -ItemType Directory -Path $outDir -Force | Out-Null; " ^
   "Copy-Item -Path \"$distSrc\*\" -Destination $outDir -Recurse -Force; " ^
+  "Get-ChildItem (Join-Path $outDir 'locales') -Filter '*.pak' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin @('en-US.pak', 'vi.pak') } | Remove-Item -Force; " ^
   "if (Test-Path (Join-Path $outDir 'electron.exe')) { Move-Item -Path (Join-Path $outDir 'electron.exe') -Destination (Join-Path $outDir 'LAN-HR Desktop Agent.exe') -Force }; " ^
   "New-Item -ItemType Directory -Path (Join-Path $outDir 'resources') -Force | Out-Null; " ^
   "$asarSrc = Join-Path $root 'desktop-agent\dist-exe\app.asar'; " ^

@@ -47,6 +47,22 @@ async function bootstrap() {
     prefix: '/agent-dist/',
   });
 
+  const expressApp = app.getHttpAdapter().getInstance();
+  expressApp.get('/api/download-agent-zip', (_req: any, res: any) => {
+    const zipPath = path.resolve(
+      process.cwd(),
+      '..',
+      'desktop-agent',
+      'dist-exe',
+      'LAN-HR-Desktop-Agent-win64.zip',
+    );
+    const fs = require('fs');
+    if (!fs.existsSync(zipPath)) {
+      return res.status(404).json({ message: 'Chưa tạo file cài đặt trên Server. Hãy chạy TAO_BO_CAI_NHAN_VIEN.bat.' });
+    }
+    return res.download(zipPath, 'LAN-HR-Desktop-Agent-win64.zip');
+  });
+
   const port = process.env.PORT || 4000;
   await app.listen(port, '0.0.0.0');
   startUdpDiscoveryBeacon(port);
