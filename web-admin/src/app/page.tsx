@@ -16,6 +16,7 @@ import {
   Menu,
   Bell,
   Search,
+  Download,
   X,
 } from 'lucide-react';
 import { apiFetch, getSocketConfig } from '@/lib/api';
@@ -461,7 +462,14 @@ export default function HomePage() {
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-800">
+        <div className="p-3 border-t border-slate-800 space-y-1">
+          <a
+            href="/agent-dist/LAN-HR-Desktop-Agent-win64.zip"
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-blue-400 hover:bg-slate-800 hover:text-blue-300"
+          >
+            <Download className="w-4 h-4" />
+            Tải App Desktop PC
+          </a>
           <button
             onClick={logout}
             className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white"
