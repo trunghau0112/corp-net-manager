@@ -154,6 +154,7 @@ function openWorkspaceWindow(token) {
     width: 1240,
     height: 820,
     title: 'LAN-HR Workspace',
+    icon: path.join(__dirname, 'icon.png'),
   });
   // 16x16 red notification dot for Windows Taskbar overlay badge (like Zalo/Telegram)
   const redDotPng =
@@ -314,10 +315,9 @@ app.whenReady().then(async () => {
 
   createWindow();
 
-  // 32x32 crisp Royal Blue + White "LH" PNG icon so Windows Tray & Taskbar icon is always clearly visible
-  const trayPngBase64 =
-    'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAASElEQVR4nGNgGAWDCagmv/5PDzzqgFEHkOwAdIBPDTp71AGjDhh5DiCkbtQBwz8NjAwH4AOjDhieDqA2HnXAqANwOmAUDAQAAGreXdgtCfPVAAAAAElFTkSuQmCC';
-  const icon = nativeImage.createFromBuffer(Buffer.from(trayPngBase64, 'base64'));
+  // Official LamboFX Lambda (λ) icon for Tray & Windows
+  const iconPath = path.join(__dirname, 'icon.png');
+  const icon = nativeImage.createFromPath(iconPath);
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setIcon(icon);
   tray = new Tray(icon);
   tray.setToolTip(`LAN-HR Enterprise Agent v${AGENT_VERSION}`);

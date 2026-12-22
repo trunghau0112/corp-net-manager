@@ -5,6 +5,10 @@ export const metadata: Metadata = {
   title: 'LAN-HR Enterprise Suite',
   description: 'Hệ thống Quản trị Nhân sự, Chấm công LAN QR, Chat Nội bộ & Sale Check-in',
   manifest: '/manifest.json',
+  icons: {
+    icon: '/favicon.svg',
+    apple: '/icon-192.png',
+  },
 };
 
 export const viewport: Viewport = {
