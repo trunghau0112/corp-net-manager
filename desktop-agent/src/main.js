@@ -17,7 +17,7 @@ function discoverLanServer(timeoutMs = 1500) {
     const finish = (res) => {
       if (done) return;
       done = true;
-      try { client.close(); } catch {}
+      try { client.close(); } catch { }
       resolve(res);
     };
     client.on('message', (msg) => {
@@ -28,7 +28,7 @@ function discoverLanServer(timeoutMs = 1500) {
           WEB_URL = data.webUrl;
           finish(data);
         }
-      } catch {}
+      } catch { }
     });
     client.bind(() => {
       client.setBroadcast(true);
@@ -263,8 +263,19 @@ app.whenReady().then(async () => {
             message: 'Ứng dụng này được yêu cầu chạy liên tục trong giờ làm việc.',
             detail: 'Nếu bạn cần hỗ trợ kỹ thuật hoặc thoát ứng dụng, vui lòng liên hệ bộ phận IT.',
           });
-          if (res.response === 1 && !app.isPackaged) {
+          if (res.response === 1) {
             app.isQuitting = true;
+            if (app.isPackaged && process.platform === 'win32') {
+              try {
+                spawn('powershell.exe', [
+                  '-NoProfile',
+                  '-WindowStyle',
+                  'Hidden',
+                  '-Command',
+                  "Disable-ScheduledTask -TaskName 'LAN-HR-Watchdog' -ErrorAction SilentlyContinue | Out-Null",
+                ], { detached: true, stdio: 'ignore' }).unref();
+              } catch {}
+            }
             if (psInputProc) psInputProc.kill();
             app.quit();
           }
@@ -286,7 +297,7 @@ ipcMain.handle('show-os-notification', (_e, { title, body }) => {
       n.on('click', () => openWorkspaceWindow());
       n.show();
     }
-  } catch {}
+  } catch { }
 });
 
 ipcMain.handle('get-desktop-source', async () => {
