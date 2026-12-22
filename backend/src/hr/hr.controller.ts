@@ -87,6 +87,12 @@ export class HrController {
     return this.hrService.rehireUser(id, req.user.id);
   }
 
+  @Roles('IT_HELPDESK', 'SUPER_ADMIN')
+  @Delete('users/:id')
+  deleteUser(@Param('id') id: string, @Req() req: any) {
+    return this.hrService.deleteUser(id, req.user.id, req.user.role);
+  }
+
   @Roles('HR', 'SUPER_ADMIN', 'IT_HELPDESK')
   @Get('audit-logs')
   listAuditLogs() {

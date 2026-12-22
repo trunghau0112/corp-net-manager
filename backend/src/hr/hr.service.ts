@@ -259,6 +259,66 @@ export class HrService {
     };
   }
 
+  async deleteUser(id: string, actorId: string, actorRole?: string) {
+    if (id === actorId) {
+      throw new BadRequestException('Không thể tự xóa tài khoản đang đăng nhập');
+    }
+    const user = await this.prisma.user.findUnique({ where: { id } });
+    if (!user) throw new NotFoundException('Không tìm thấy nhân viên');
+    if (user.role === 'SUPER_ADMIN' && actorRole !== 'SUPER_ADMIN') {
+      throw new BadRequestException('Chỉ Super Admin mới có quyền xóa tài khoản Super Admin');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.device.updateMany({ where: { userId: id }, data: { userId: null } });
+      await tx.asset.updateMany({ where: { assignedToId: id }, data: { assignedToId: null } });
+      await tx.itTicket.updateMany({ where: { assignedToId: id }, data: { assignedToId: null } });
+
+      const userTickets = await tx.itTicket.findMany({
+        where: { userId: id },
+        select: { id: true },
+      });
+      const ticketIds = userTickets.map((t) => t.id);
+      if (ticketIds.length > 0) {
+        await tx.itTicketComment.deleteMany({ where: { ticketId: { in: ticketIds } } });
+      }
+      await tx.itTicketComment.deleteMany({ where: { userId: id } });
+      await tx.itTicket.deleteMany({ where: { userId: id } });
+
+      await tx.attendanceLog.deleteMany({ where: { userId: id } });
+      await tx.leaveQuota.deleteMany({ where: { userId: id } });
+      await tx.leaveRequest.deleteMany({ where: { userId: id } });
+      await tx.timeCorrectionRequest.deleteMany({ where: { userId: id } });
+      await tx.saleVisitCheckin.deleteMany({ where: { userId: id } });
+      await tx.chatMember.deleteMany({ where: { userId: id } });
+      await tx.chatMessage.deleteMany({ where: { senderId: id } });
+      await tx.announcementRead.deleteMany({ where: { userId: id } });
+      await tx.passwordResetRequest.deleteMany({ where: { userId: id } });
+      await tx.employeeDocument.deleteMany({ where: { userId: id } });
+
+      await tx.user.delete({ where: { id } });
+
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: 'DELETE_USER',
+          targetType: 'USER',
+          targetId: id,
+          detailsJson: JSON.stringify({
+            username: user.username,
+            fullName: user.fullName,
+            employeeCode: user.employeeCode,
+          }),
+        },
+      });
+    });
+
+    return {
+      success: true,
+      message: `Đã xóa vĩnh viễn tài khoản ${user.fullName} (${user.username})`,
+    };
+  }
+
   async listAuditLogs() {
     const logs = await this.prisma.auditLog.findMany({
       orderBy: { createdAt: 'desc' },

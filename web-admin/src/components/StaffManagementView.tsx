@@ -178,6 +178,22 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
     load();
   };
 
+  const handleDeleteUser = async (id: string, fullName: string, username: string) => {
+    if (
+      !confirm(
+        `XÓA VĨNH VIỄN tài khoản "${fullName}" (${username})?\n\nLưu ý: Mọi dữ liệu chấm công, đơn từ, hồ sơ của tài khoản này sẽ bị xóa sạch và KHÔNG thể khôi phục. Nếu nhân viên nghỉ việc bình thường, hãy dùng nút "Nghỉ việc".`,
+      )
+    )
+      return;
+    try {
+      const res = await apiFetch(`/api/hr/users/${id}`, { method: 'DELETE' });
+      setMsg(res.message);
+      load();
+    } catch (e: any) {
+      setMsg(`Lỗi xóa tài khoản: ${e.message}`);
+    }
+  };
+
   const openEditModal = async (u: any, tab: 'INFO' | 'DOCS' = 'INFO') => {
     setEditUser(u);
     setDocUser(u);
@@ -822,6 +838,16 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
                           </button>
                         )
                       )}
+                      {isItOrAdmin && u.id !== currentUser.id && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteUser(u.id, u.fullName, u.username)}
+                          className="px-2 py-1 rounded border border-red-200 bg-white text-red-600 hover:bg-red-50 inline-flex items-center gap-1 font-semibold"
+                          title="Xóa vĩnh viễn tài khoản (IT/Admin)"
+                        >
+                          <Trash2 className="w-3 h-3" /> Xóa
+                        </button>
+                      )}
                     </td>
                   )}
                 </tr>
@@ -832,7 +858,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
       </div>
 
       {/* Filter Bar for Active vs Locked Users */}
-      {isHrOrAdmin && (
+      {(isHrOrAdmin || isItOrAdmin) && (
         <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-5 py-3">
           <div className="text-xs font-bold text-slate-700">Chế độ xem danh sách nhân sự:</div>
           <div className="flex gap-1.5">
