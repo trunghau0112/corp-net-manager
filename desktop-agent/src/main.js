@@ -1,6 +1,8 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, desktopCapturer, dialog, screen, Notification } = require('electron');
 const path = require('path');
 const os = require('os');
+const fs = require('fs');
+const crypto = require('crypto');
 const dgram = require('dgram');
 const { execSync, spawn } = require('child_process');
 const QRCode = require('qrcode');
@@ -187,9 +189,55 @@ function ensureAutoStartAndWatchdog() {
   }
 }
 
+async function checkAndSelfUpdate() {
+  if (!app.isPackaged || process.platform !== 'win32') return false;
+  const prevNoAsar = process.noAsar;
+  try {
+    process.noAsar = true;
+    const resourcesDir = path.join(path.dirname(process.execPath), 'resources');
+    const currentAsar = path.join(resourcesDir, 'app.asar');
+    const newAsar = path.join(resourcesDir, 'app.asar.new');
+    if (!fs.existsSync(currentAsar)) return false;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    const metaRes = await fetch(`${SERVER_API}/agent-dist/latest.json`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!metaRes.ok) return false;
+    const meta = await metaRes.json();
+    if (!meta?.sha256 || !meta?.asarUrl) return false;
+
+    const localBuf = fs.readFileSync(currentAsar);
+    const localHash = crypto.createHash('sha256').update(localBuf).digest('hex');
+    if (localHash === meta.sha256) return false;
+
+    const dlRes = await fetch(`${SERVER_API}${meta.asarUrl}`);
+    if (!dlRes.ok) return false;
+    const arr = Buffer.from(await dlRes.arrayBuffer());
+    const dlHash = crypto.createHash('sha256').update(arr).digest('hex');
+    if (dlHash !== meta.sha256) return false;
+
+    fs.writeFileSync(newAsar, arr);
+    const psCmd = `Start-Sleep -Seconds 2; Move-Item -Force '${newAsar.replace(/'/g, "''")}' '${currentAsar.replace(/'/g, "''")}'; Start-Process '${process.execPath.replace(/'/g, "''")}'`;
+    spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', psCmd], {
+      detached: true,
+      stdio: 'ignore',
+    }).unref();
+    app.isQuitting = true;
+    app.exit(0);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    process.noAsar = prevNoAsar;
+  }
+}
+
 app.whenReady().then(async () => {
   ensureAutoStartAndWatchdog();
   await discoverLanServer();
+  const updating = await checkAndSelfUpdate();
+  if (updating) return;
 
   createWindow();
 

@@ -43,6 +43,9 @@ async function bootstrap() {
   app.useStaticAssets(path.resolve(process.cwd(), '..', 'desktop-agent', 'src'), {
     prefix: '/agent-ui/',
   });
+  app.useStaticAssets(path.resolve(process.cwd(), '..', 'desktop-agent', 'dist-exe'), {
+    prefix: '/agent-dist/',
+  });
 
   const port = process.env.PORT || 4000;
   await app.listen(port, '0.0.0.0');
