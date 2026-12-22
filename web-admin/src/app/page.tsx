@@ -56,9 +56,26 @@ export default function HomePage() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
+  const [checkedInToday, setCheckedInToday] = useState(false);
   const [oldPw, setOldPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [pwErr, setPwErr] = useState('');
+
+  const refreshTodayCheckin = (u: any = user) => {
+    if (!u) return;
+    const now = new Date();
+    const m = now.getMonth() + 1;
+    const y = now.getFullYear();
+    const todayStr = `${y}-${String(m).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    apiFetch(`/api/attendance/logs?month=${m}&year=${y}`)
+      .then((logs: any[]) => {
+        const myToday = Array.isArray(logs)
+          ? logs.find((l: any) => l.userId === u.id && l.date === todayStr)
+          : null;
+        setCheckedInToday(!!myToday?.checkInAt);
+      })
+      .catch(() => {});
+  };
 
   const refreshTicketBadge = (u: any = user) => {
     if (!u || !['IT_HELPDESK', 'SUPER_ADMIN'].includes(u.role)) {
@@ -97,6 +114,7 @@ export default function HomePage() {
     if (!user) return;
     refreshTicketBadge(user);
     refreshHrBadges(user);
+    refreshTodayCheckin(user);
     const onLocalTicketRefresh = () => refreshTicketBadge(user);
     window.addEventListener('lanhr:tickets-updated', onLocalTicketRefresh);
     const token = localStorage.getItem('lan_hr_token');
@@ -198,6 +216,7 @@ export default function HomePage() {
     socket.on('attendance_updated', (ev: any) => {
       if (ev?.userId === user.id) {
         apiFetch('/api/auth/me').then(setUser).catch(() => {});
+        refreshTodayCheckin(user);
       }
     });
 
@@ -626,43 +645,98 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Mobile Bottom Navigation Bar */}
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 py-1.5 flex items-center justify-around shadow-lg">
-          {allowedNav.slice(0, 4).map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.key;
+        {/* Mobile Bottom Navigation Bar (Check-in Center Button) */}
+        <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 py-1.5 grid grid-cols-5 items-end shadow-lg">
+          {/* 1. Tổng Quan */}
+          <button
+            onClick={() => {
+              setActiveTab('dashboard');
+              setMobileMenuOpen(false);
+            }}
+            className={`relative flex flex-col items-center gap-0.5 py-1 rounded-lg text-[10px] font-semibold transition ${
+              activeTab === 'dashboard' ? 'text-blue-600' : 'text-slate-500'
+            }`}
+          >
+            <LayoutDashboard className="w-5 h-5" />
+            <span>Tổng quan</span>
+          </button>
+
+          {/* 2. Chat Nội Bộ */}
+          <button
+            onClick={() => {
+              setActiveTab('chat');
+              setMobileMenuOpen(false);
+            }}
+            className={`relative flex flex-col items-center gap-0.5 py-1 rounded-lg text-[10px] font-semibold transition ${
+              activeTab === 'chat' ? 'text-blue-600' : 'text-slate-500'
+            }`}
+          >
+            <MessageSquare className="w-5 h-5" />
+            <span>Chat</span>
+            {unreadChatCount > 0 && (
+              <span className="absolute top-0 right-2 px-1 min-w-4 h-4 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">
+                {unreadChatCount}
+              </span>
+            )}
+          </button>
+
+          {/* 3. CENTER: Check-in (Red if not checked in, Green when checked in) */}
+          <button
+            onClick={() => {
+              setActiveTab('sale');
+              setMobileMenuOpen(false);
+            }}
+            className="flex flex-col items-center -mt-5"
+          >
+            <div
+              className={`w-12 h-12 rounded-full flex items-center justify-center shadow-lg ring-4 ring-white transition-all ${
+                checkedInToday
+                  ? 'bg-emerald-600 text-white shadow-emerald-500/35'
+                  : 'bg-red-600 text-white shadow-red-500/35'
+              } ${activeTab === 'sale' ? 'scale-105' : ''}`}
+            >
+              <MapPin className="w-5 h-5" />
+            </div>
+            <span
+              className={`text-[10px] font-bold mt-0.5 ${
+                checkedInToday ? 'text-emerald-700' : 'text-red-600'
+              }`}
+            >
+              {checkedInToday ? 'Đã Check' : 'Check-in'}
+            </span>
+          </button>
+
+          {/* 4. Nghỉ phép / Phê duyệt */}
+          {(() => {
+            const fourthTab: TabKey = allowedNav.some((n) => n.key === 'approvals') ? 'approvals' : 'leaves';
             const badge =
-              item.key === 'network'
-                ? openTicketCount
-                : item.key === 'leaves'
-                ? pendingLeaveCount
-                : item.key === 'approvals'
-                ? pendingLeaveCount + pendingUserReqCount
-                : 0;
+              fourthTab === 'approvals' ? pendingLeaveCount + pendingUserReqCount : pendingLeaveCount;
+            const Icon = fourthTab === 'approvals' ? Inbox : CalendarDays;
             return (
               <button
-                key={item.key}
                 onClick={() => {
-                  setActiveTab(item.key);
+                  setActiveTab(fourthTab);
                   setMobileMenuOpen(false);
                 }}
-                className={`relative flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold transition ${
-                  active ? 'text-blue-600' : 'text-slate-500'
+                className={`relative flex flex-col items-center gap-0.5 py-1 rounded-lg text-[10px] font-semibold transition ${
+                  activeTab === fourthTab ? 'text-blue-600' : 'text-slate-500'
                 }`}
               >
                 <Icon className="w-5 h-5" />
-                <span className="truncate max-w-16">{item.label.split(' ')[0]} {item.label.split(' ')[1] || ''}</span>
+                <span>{fourthTab === 'approvals' ? 'Phê duyệt' : 'Nghỉ phép'}</span>
                 {badge > 0 && (
-                  <span className="absolute top-0 right-1 px-1 min-w-4 h-4 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">
+                  <span className="absolute top-0 right-2 px-1 min-w-4 h-4 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">
                     {badge}
                   </span>
                 )}
               </button>
             );
-          })}
+          })()}
+
+          {/* 5. Thêm */}
           <button
             onClick={() => setMobileMenuOpen((v) => !v)}
-            className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold ${
+            className={`flex flex-col items-center gap-0.5 py-1 rounded-lg text-[10px] font-semibold ${
               mobileMenuOpen ? 'text-blue-600' : 'text-slate-500'
             }`}
           >

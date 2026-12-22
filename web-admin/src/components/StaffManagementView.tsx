@@ -229,6 +229,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
       });
       setMsg(`Đã cập nhật thông tin của ${editForm.fullName}`);
       setEditUser(null);
+      setDocUser(null);
       load();
     } catch (err: any) {
       setMsg(`Lỗi cập nhật: ${err.message}`);
@@ -1071,12 +1072,12 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
                     <div className="pt-4 border-t border-slate-200 space-y-2.5">
                       <div className="text-xs font-bold text-slate-900">Tài khoản & Cấp lại mật khẩu</div>
                       <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1.5">
-                        <div>Tên đăng nhập: <span className="font-mono font-bold text-blue-700">{editUser.username}</span></div>
+                        <div>Tên đăng nhập: <span className="font-mono font-bold text-blue-700">{activeUser.username}</span></div>
                         {isItOrAdmin && (
                           <div>
                             Mật khẩu hiện tại:{' '}
                             <span className="font-mono font-bold text-amber-800">
-                              {editUser.lastPlainPassword || 'Chưa ghi nhận (hãy bấm cấp lại)'}
+                              {activeUser.lastPlainPassword || 'Chưa ghi nhận (hãy bấm cấp lại)'}
                             </span>
                           </div>
                         )}
@@ -1114,13 +1115,14 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
                       <button
                         type="button"
                         onClick={async () => {
-                          if (!confirm(`Cấp lại mật khẩu tạm 1 lần cho ${editUser.fullName} (${editUser.username})?`)) return;
-                          const res = await apiFetch(`/api/hr/users/${editUser.id}/reset-password`, {
+                          if (!confirm(`Cấp lại mật khẩu tạm 1 lần cho ${activeUser.fullName} (${activeUser.username})?`)) return;
+                          const res = await apiFetch(`/api/hr/users/${activeUser.id}/reset-password`, {
                             method: 'POST',
                             body: JSON.stringify({}),
                           });
                           setResetResult({ username: res.username, tempPassword: res.tempPassword });
                           setEditUser((prev: any) => (prev ? { ...prev, lastPlainPassword: res.tempPassword } : prev));
+                          setDocUser((prev: any) => (prev ? { ...prev, lastPlainPassword: res.tempPassword } : prev));
                           setMsg(`Tài khoản: ${res.username} | MK tạm mới: ${res.tempPassword} (Bắt buộc đổi MK khi đăng nhập)`);
                           load();
                         }}
