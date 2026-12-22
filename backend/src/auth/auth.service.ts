@@ -118,12 +118,21 @@ export class AuthService implements OnModuleInit {
     clientIp: string,
     mobileDeviceId?: string,
   ) {
-    const user = await this.prisma.user.findUnique({
-      where: { username: username.trim().toLowerCase() },
+    const cleanInput = String(username || '').trim();
+    const user = await this.prisma.user.findFirst({
+      where: {
+        OR: [
+          { username: cleanInput.toLowerCase() },
+          { employeeCode: cleanInput },
+        ],
+      },
       include: { department: true, shift: true },
     });
-    if (!user || !user.isActive || user.offboardedAt) {
-      throw new UnauthorizedException('Sai tài khoản hoặc tài khoản đã bị khóa');
+    if (!user) {
+      throw new UnauthorizedException('Sai tên đăng nhập hoặc Mã nhân viên không tồn tại');
+    }
+    if (!user.isActive || user.offboardedAt) {
+      throw new UnauthorizedException('Tài khoản này đã bị khóa hoặc đã nghỉ việc');
     }
 
     const valid = await bcrypt.compare(password, user.passwordHash);
