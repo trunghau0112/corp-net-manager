@@ -347,7 +347,7 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
           <div>
             <div className="text-xs font-bold text-slate-900">Mã Thoát App Desktop (IT Exit PIN)</div>
             <div className="text-[11px] text-slate-500 mt-0.5">
-              Nhân viên phải nhập mã này mới tắt được LAN-HR Desktop Agent trên máy tính.
+              Nhân viên phải nhập mã này mới tắt được CorpNet Desktop Agent trên máy tính.
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">

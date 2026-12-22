@@ -3,7 +3,7 @@ import './globals.css';
 import PwaInstallPrompt from '@/components/PwaInstallPrompt';
 
 export const metadata: Metadata = {
-  title: 'LAN-HR Enterprise Suite',
+  title: 'CorpNet Workspace',
   description: 'Hệ thống Quản trị Nhân sự, Chấm công LAN QR, Chat Nội bộ & Sale Check-in',
   manifest: '/manifest.json',
   icons: {

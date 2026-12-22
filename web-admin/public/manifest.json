@@ -1,6 +1,6 @@
 {
-  "name": "LAN-HR Enterprise",
-  "short_name": "LAN-HR",
+  "name": "CorpNet Workspace",
+  "short_name": "CorpNet",
   "description": "Hệ thống Quản trị Nhân sự, Chấm công QR, Chat Nội bộ & Sale Check-in",
   "start_url": "/",
   "display": "standalone",

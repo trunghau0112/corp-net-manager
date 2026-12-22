@@ -147,7 +147,7 @@ export default function HomePage() {
       if (activeTabRef.current !== 'chat' || document.hidden) {
         setUnreadChatCount((c) => {
           const next = c + 1;
-          document.title = `(${next}) LAN-HR Enterprise`;
+          document.title = `(${next}) CorpNet Workspace`;
           return next;
         });
         pushNotif(`${m.sender?.fullName || 'Đồng nghiệp'}: ${preview}`, 'chat');
@@ -217,7 +217,7 @@ export default function HomePage() {
     activeTabRef.current = activeTab;
     if (activeTab === 'chat') {
       setUnreadChatCount(0);
-      document.title = 'LAN-HR Enterprise Suite';
+      document.title = 'CorpNet Workspace';
     }
   }, [activeTab]);
 
@@ -260,7 +260,7 @@ export default function HomePage() {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-300 text-sm">
-        Đang tải hệ thống LAN-HR...
+        Đang tải hệ thống CorpNet Workspace...
       </div>
     );
   }
@@ -415,7 +415,7 @@ export default function HomePage() {
       <aside className="hidden md:flex w-64 flex-col bg-slate-900 text-slate-200 border-r border-slate-800">
         <div className="p-5 border-b border-slate-800">
           <div className="text-xs font-bold uppercase tracking-widest text-blue-400">
-            LAN-HR Enterprise
+            CorpNet Workspace
           </div>
           <div className="text-sm font-bold text-white mt-1 truncate">{user.fullName}</div>
           <div className="text-[11px] text-slate-400 font-mono mt-0.5">

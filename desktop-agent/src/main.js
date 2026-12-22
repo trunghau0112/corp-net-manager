@@ -109,7 +109,7 @@ function createWindow() {
     height: 680,
     minWidth: 440,
     minHeight: 580,
-    title: `LAN-HR Desktop Agent v${AGENT_VERSION}`,
+    title: `CorpNet Desktop Agent v${AGENT_VERSION}`,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -153,7 +153,7 @@ function openWorkspaceWindow(token) {
   workspaceWindow = new BrowserWindow({
     width: 1240,
     height: 820,
-    title: 'LAN-HR Workspace',
+    title: 'CorpNet Workspace',
     icon: path.join(__dirname, 'icon.png'),
   });
   // 16x16 red notification dot for Windows Taskbar overlay badge (like Zalo/Telegram)
@@ -320,7 +320,7 @@ app.whenReady().then(async () => {
   const icon = nativeImage.createFromPath(iconPath);
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setIcon(icon);
   tray = new Tray(icon);
-  tray.setToolTip(`LAN-HR Enterprise Agent v${AGENT_VERSION}`);
+  tray.setToolTip(`CorpNet Workspace Agent v${AGENT_VERSION}`);
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: `Phiên bản: v${AGENT_VERSION}`, enabled: false },
@@ -331,14 +331,14 @@ app.whenReady().then(async () => {
           if (!updated) {
             dialog.showMessageBox(mainWindow, {
               type: 'info',
-              title: 'Cập nhật LAN-HR',
+              title: 'Cập nhật CorpNet Workspace',
               message: `Bạn đang dùng phiên bản mới nhất (v${AGENT_VERSION}).`,
             });
           }
         },
       },
       { type: 'separator' },
-      { label: 'Mở LAN-HR Agent (QR & Check-in)', click: () => mainWindow?.show() },
+      { label: 'Mở CorpNet Agent (QR & Check-in)', click: () => mainWindow?.show() },
       { label: 'Mở Workspace làm việc', click: () => openWorkspaceWindow() },
       { type: 'separator' },
       {
@@ -386,7 +386,7 @@ ipcMain.handle('open-workspace', (_e, token) => openWorkspaceWindow(token));
 ipcMain.handle('show-os-notification', (_e, { title, body }) => {
   try {
     if (Notification.isSupported()) {
-      const n = new Notification({ title: title || 'LAN-HR Enterprise', body: body || '' });
+      const n = new Notification({ title: title || 'CorpNet Workspace', body: body || '' });
       n.on('click', () => openWorkspaceWindow());
       n.show();
     }

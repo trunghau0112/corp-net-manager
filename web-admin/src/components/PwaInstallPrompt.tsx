@@ -65,11 +65,11 @@ export default function PwaInstallPrompt() {
       <div className="bg-slate-900 text-white border border-slate-700 rounded-2xl p-3.5 shadow-2xl flex items-center gap-3">
         <img
           src="/icon-192.png"
-          alt="LAN-HR"
+          alt="CorpNet Workspace"
           className="w-10 h-10 rounded-xl shrink-0 border border-slate-700"
         />
         <div className="flex-1 min-w-0">
-          <div className="text-xs font-bold text-white">Cài App LAN-HR ra Màn hình chính</div>
+          <div className="text-xs font-bold text-white">Cài App CorpNet Workspace ra Màn hình chính</div>
           {deferredPrompt ? (
             <div className="text-[11px] text-slate-300 mt-0.5">
               Mở nhanh 1 chạm như app gốc, không cần gõ lại link web.

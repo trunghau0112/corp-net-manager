@@ -70,7 +70,7 @@ export default function LoginView({ onSuccess }: LoginViewProps) {
         <div>
           <div className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-md bg-blue-600/15 border border-blue-500/30 text-blue-400 text-xs font-semibold tracking-wide uppercase">
             <ShieldCheck className="w-4 h-4" />
-            LAN-First Enterprise Suite
+            CorpNet Workspace
           </div>
           <h1 className="mt-6 text-2xl lg:text-3xl font-bold tracking-tight text-white">
             Hệ Thống Quản Trị Nhân Sự & Mạng Nội Bộ
