@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
@@ -12,8 +13,104 @@ import { PrismaService } from '../prisma/prisma.service';
 import { isLanIp } from './auth.guard';
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
   constructor(private prisma: PrismaService) {}
+
+  async onModuleInit() {
+    try {
+      const count = await this.prisma.user.count();
+      if (count > 0) return;
+
+      const passwordHash = await bcrypt.hash('123456', 10);
+      const defaultSettings = [
+        { key: 'enable_idle_tracking', value: 'false' },
+        { key: 'grace_period_minutes', value: '10' },
+        { key: 'monthly_late_quota', value: '3' },
+        { key: 'company_name', value: 'Công ty TNHH Xuân Thu Toàn Phát' },
+        { key: 'it_exit_pin', value: '889900' },
+      ];
+      for (const s of defaultSettings) {
+        await this.prisma.systemSetting.upsert({ where: { key: s.key }, update: {}, create: s });
+      }
+
+      await this.prisma.shift.upsert({
+        where: { id: 'shift-main' },
+        update: {},
+        create: { id: 'shift-main', name: 'Ca hành chính', startTime: '08:30', endTime: '17:30', graceMinutes: 10 },
+      });
+
+      const deptIT = await this.prisma.department.upsert({
+        where: { code: 'IT' },
+        update: {},
+        create: { name: 'Phòng Công Nghệ / IT', code: 'IT' },
+      });
+      const deptHR = await this.prisma.department.upsert({
+        where: { code: 'HR' },
+        update: {},
+        create: { name: 'Phòng Nhân Sự', code: 'HR' },
+      });
+      await this.prisma.department.upsert({
+        where: { code: 'VP37D39' },
+        update: {},
+        create: { name: 'VP 37D39 -> Mr. Trung Hậu', code: 'VP37D39' },
+      });
+
+      const admin = await this.prisma.user.create({
+        data: {
+          employeeCode: '80001',
+          username: 'admin',
+          passwordHash,
+          fullName: 'Dev Super Admin',
+          role: 'SUPER_ADMIN',
+          departmentId: deptIT.id,
+          shiftId: 'shift-main',
+          allowExternalAccess: true,
+        },
+      });
+      const helpdesk = await this.prisma.user.create({
+        data: {
+          employeeCode: '80002',
+          username: 'helpdesk',
+          passwordHash,
+          fullName: 'Kỹ Thuật IT Helpdesk',
+          role: 'IT_HELPDESK',
+          departmentId: deptIT.id,
+          shiftId: 'shift-main',
+          allowExternalAccess: true,
+        },
+      });
+      const hr = await this.prisma.user.create({
+        data: {
+          employeeCode: '80003',
+          username: 'hr',
+          passwordHash,
+          fullName: 'Quản Lý Nhân Sự (HR)',
+          role: 'HR',
+          departmentId: deptHR.id,
+          shiftId: 'shift-main',
+          allowExternalAccess: true,
+        },
+      });
+
+      await this.prisma.chatRoom.create({
+        data: {
+          type: 'GROUP',
+          name: 'Toàn Công Ty',
+          createdById: admin.id,
+          members: {
+            create: [
+              { userId: admin.id, role: 'ADMIN' },
+              { userId: helpdesk.id, role: 'MEMBER' },
+              { userId: hr.id, role: 'MEMBER' },
+            ],
+          },
+        },
+      });
+      console.log('[Auto-Seed] Initialized default admin / helpdesk / hr accounts (password: 123456)');
+    } catch (err) {
+      console.error('[Auto-Seed] Error:', err);
+    }
+  }
 
   async login(
     username: string,
