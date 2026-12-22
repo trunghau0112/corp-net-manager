@@ -233,6 +233,55 @@ async function checkAndSelfUpdate() {
   }
 }
 
+function openExitPinPrompt() {
+  const parentWin =
+    workspaceWindow && !workspaceWindow.isDestroyed() && workspaceWindow.isVisible()
+      ? workspaceWindow
+      : mainWindow;
+  const pinWin = new BrowserWindow({
+    width: 380,
+    height: 240,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    parent: parentWin && !parentWin.isDestroyed() ? parentWin : undefined,
+    modal: Boolean(parentWin && !parentWin.isDestroyed() && parentWin.isVisible()),
+    title: 'Xác nhận thoát (IT)',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  pinWin.setMenuBarVisibility(false);
+  const html = `<!DOCTYPE html><html><body style="font-family:Segoe UI,sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:18px;display:flex;flex-direction:column;gap:10px;">
+    <div style="font-size:14px;font-weight:700;">Nhập Mã IT cấp để thoát</div>
+    <div style="font-size:11px;color:#94a3b8;">Ứng dụng được bảo vệ trong giờ làm việc. Liên hệ IT/Admin để lấy mã thoát 6 số.</div>
+    <input id="pin" type="password" placeholder="Nhập mã IT 6 số..." autofocus style="padding:9px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff;font-size:14px;outline:none;" />
+    <div id="err" style="font-size:11px;color:#f87171;min-height:14px;"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button onclick="window.close()" style="padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#cbd5e1;cursor:pointer;font-size:12px;">Hủy</button>
+      <button id="okBtn" style="padding:8px 14px;border-radius:8px;border:none;background:#ef4444;color:#fff;font-weight:600;cursor:pointer;font-size:12px;">Xác nhận thoát</button>
+    </div>
+    <script>
+      const okBtn = document.getElementById('okBtn');
+      const pinEl = document.getElementById('pin');
+      const errEl = document.getElementById('err');
+      async function submit() {
+        errEl.innerText = '';
+        okBtn.disabled = true;
+        try {
+          const ok = await window.lanHrAgent.verifyExitPin(pinEl.value);
+          if (!ok.valid) { errEl.innerText = ok.message || 'Mã IT không đúng!'; okBtn.disabled = false; }
+        } catch (e) { errEl.innerText = 'Không kết nối được Server'; okBtn.disabled = false; }
+      }
+      okBtn.onclick = submit;
+      pinEl.onkeydown = (e) => { if (e.key === 'Enter') submit(); };
+    </script>
+  </body></html>`;
+  pinWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+}
+
 app.whenReady().then(async () => {
   ensureAutoStartAndWatchdog();
   await discoverLanServer();
@@ -254,32 +303,7 @@ app.whenReady().then(async () => {
       { type: 'separator' },
       {
         label: 'Thoát (Chỉ IT / Admin)',
-        click: async () => {
-          const res = await dialog.showMessageBox(mainWindow, {
-            type: 'warning',
-            buttons: ['Hủy', 'Xác nhận thoát (IT)'],
-            defaultId: 0,
-            title: 'Bảo vệ tiến trình LAN-HR',
-            message: 'Ứng dụng này được yêu cầu chạy liên tục trong giờ làm việc.',
-            detail: 'Nếu bạn cần hỗ trợ kỹ thuật hoặc thoát ứng dụng, vui lòng liên hệ bộ phận IT.',
-          });
-          if (res.response === 1) {
-            app.isQuitting = true;
-            if (app.isPackaged && process.platform === 'win32') {
-              try {
-                spawn('powershell.exe', [
-                  '-NoProfile',
-                  '-WindowStyle',
-                  'Hidden',
-                  '-Command',
-                  "Disable-ScheduledTask -TaskName 'LAN-HR-Watchdog' -ErrorAction SilentlyContinue | Out-Null",
-                ], { detached: true, stdio: 'ignore' }).unref();
-              } catch {}
-            }
-            if (psInputProc) psInputProc.kill();
-            app.quit();
-          }
-        },
+        click: () => openExitPinPrompt(),
       },
     ]),
   );
@@ -288,6 +312,35 @@ app.whenReady().then(async () => {
 
 ipcMain.handle('get-hardware-info', () => getHardwareInfo());
 ipcMain.handle('get-config', () => ({ serverApi: SERVER_API, webUrl: WEB_URL }));
+ipcMain.handle('verify-exit-pin', async (_e, pin) => {
+  try {
+    const res = await fetch(`${SERVER_API}/api/auth/verify-it-exit-pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin }),
+    });
+    const data = await res.json();
+    if (data?.valid) {
+      app.isQuitting = true;
+      if (app.isPackaged && process.platform === 'win32') {
+        try {
+          spawn('powershell.exe', [
+            '-NoProfile',
+            '-WindowStyle',
+            'Hidden',
+            '-Command',
+            "Disable-ScheduledTask -TaskName 'LAN-HR-Watchdog' -ErrorAction SilentlyContinue | Out-Null",
+          ], { detached: true, stdio: 'ignore' }).unref();
+        } catch {}
+      }
+      if (psInputProc) psInputProc.kill();
+      app.quit();
+    }
+    return data;
+  } catch {
+    return { valid: false, message: 'Lỗi kết nối Server xác thực mã IT' };
+  }
+});
 ipcMain.handle('make-qr-dataurl', async (_e, text) => QRCode.toDataURL(text, { width: 240, margin: 2 }));
 ipcMain.handle('open-workspace', (_e, token) => openWorkspaceWindow(token));
 ipcMain.handle('show-os-notification', (_e, { title, body }) => {

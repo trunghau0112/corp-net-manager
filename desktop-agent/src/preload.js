@@ -9,5 +9,6 @@ contextBridge.exposeInMainWorld('lanHrAgent', {
   askRemoteConsent: (info) => ipcRenderer.invoke('ask-remote-consent', info),
   execRemoteInput: (input) => ipcRenderer.invoke('exec-remote-input', input),
   showOsNotification: (info) => ipcRenderer.invoke('show-os-notification', info),
+  verifyExitPin: (pin) => ipcRenderer.invoke('verify-exit-pin', pin),
   onResetToLogin: (cb) => ipcRenderer.on('reset-to-login', () => cb()),
 });

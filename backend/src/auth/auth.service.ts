@@ -321,4 +321,16 @@ export class AuthService {
     const { passwordHash, ...safeUser } = mobileUser;
     return { token, user: safeUser, deviceId: challenge.deviceId, pcIp: challenge.ipAddress };
   }
+
+  async verifyItExitPin(pin: string) {
+    const row = await this.prisma.systemSetting.findUnique({ where: { key: 'it_exit_pin' } });
+    const expected = row?.value;
+    if (!expected) {
+      return { valid: false, message: 'IT chưa tạo Mã thoát Desktop trên hệ thống.' };
+    }
+    if (String(pin || '').trim() !== expected.trim()) {
+      return { valid: false, message: 'Mã IT không chính xác.' };
+    }
+    return { valid: true };
+  }
 }

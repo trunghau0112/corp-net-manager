@@ -334,6 +334,38 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
         </div>
       )}
 
+      {/* IT Exit PIN for Desktop Agent */}
+      {isItOrAdmin && (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-bold text-slate-900">Mã Thoát App Desktop (IT Exit PIN)</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              Nhân viên phải nhập mã này mới tắt được LAN-HR Desktop Agent trên máy tính.
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 font-mono text-sm font-bold text-slate-900 tracking-widest">
+              {settings.it_exit_pin || 'Chưa tạo'}
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                const newPin = String(Math.floor(100000 + Math.random() * 900000));
+                await apiFetch('/api/devices/settings', {
+                  method: 'POST',
+                  body: JSON.stringify({ key: 'it_exit_pin', value: newPin }),
+                });
+                setMsg(`Đã tạo Mã thoát Desktop mới: ${newPin}`);
+                load();
+              }}
+              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+            >
+              Tạo mã 6 số mới
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Password Reset Requests (IT Helpdesk) */}
       {isItOrAdmin && resetReqs.length > 0 && (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">

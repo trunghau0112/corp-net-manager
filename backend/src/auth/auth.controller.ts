@@ -73,6 +73,11 @@ export class AuthController {
     return this.authService.approvePasswordReset(id, req.user.id);
   }
 
+  @Post('verify-it-exit-pin')
+  verifyItExitPin(@Body() body: { pin: string }) {
+    return this.authService.verifyItExitPin(body?.pin);
+  }
+
   // --- Zalo-style PC QR Login ---
   @Post('qr-login/init')
   initQrLogin(
