@@ -22,5 +22,8 @@ call npx prisma db push --skip-generate
 call npx prisma generate
 cd /d "%~dp0"
 
-echo [4/4] Khoi dong lai Server...
+echo [4/5] Dong goi san bo cai Desktop cho nhan vien...
+call "%~dp0TAO_BO_CAI_NHAN_VIEN.bat" --nopause
+
+echo [5/5] Khoi dong lai Server...
 call "%~dp0START_ALL_SERVER.bat"
