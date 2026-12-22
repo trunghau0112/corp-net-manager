@@ -54,6 +54,7 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
   const [typingUsers, setTypingUsers] = useState<Record<string, { fullName: string; at: number }>>({});
   const socketRef = useRef<Socket | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
+  const searchQRef = useRef<string>('');
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingEmitRef = useRef<number>(0);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -137,22 +138,41 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
     }, 1000);
 
     const syncTimer = setInterval(() => {
-      if (activeRoomIdRef.current && !document.hidden) {
-        apiFetch(`/api/chat/rooms/${activeRoomIdRef.current}/messages`)
-          .then((list: any[]) => {
-            if (Array.isArray(list)) {
-              setMessages((prev) => {
-                if (prev.length === list.length && prev[prev.length - 1]?.id === list[list.length - 1]?.id) {
-                  return prev;
-                }
-                return list;
-              });
-            }
-          })
-          .catch(() => {});
-      }
-      loadRooms();
-    }, 3500);
+      if (document.hidden) return;
+      const rid = activeRoomIdRef.current || '';
+      apiFetch(`/api/chat/sync${rid ? `?roomId=${encodeURIComponent(rid)}` : ''}`)
+        .then((data: any) => {
+          if (Array.isArray(data?.rooms)) setRooms(data.rooms);
+          if (rid && Array.isArray(data?.messages) && !searchQRef.current) {
+            setMessages((prev) => {
+              const sameLen = prev.length === data.messages.length;
+              const sameLast = prev[prev.length - 1]?.id === data.messages[data.messages.length - 1]?.id;
+              if (sameLen && sameLast) return prev;
+              setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
+              return data.messages;
+            });
+          }
+          if (Array.isArray(data?.typingUsers)) {
+            const nowTs = Date.now();
+            setTypingUsers((prev) => {
+              const next: Record<string, { fullName: string; at: number }> = { ...prev };
+              for (const t of data.typingUsers) {
+                next[t.userId] = { fullName: t.fullName, at: nowTs };
+              }
+              return next;
+            });
+          }
+          if (Array.isArray(data?.onlineUserIds)) {
+            const onlineSet = new Set<string>(data.onlineUserIds);
+            setAllUsers((prev) =>
+              prev.map((u) =>
+                onlineSet.has(u.id) && u.workStatus === 'OFFLINE' ? { ...u, workStatus: 'ONLINE' } : u,
+              ),
+            );
+          }
+        })
+        .catch(() => {});
+    }, 1200);
 
     const dirTimer = setInterval(() => {
       apiFetch('/api/hr/directory').then(setAllUsers).catch(() => {});
@@ -169,6 +189,8 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
   useEffect(() => {
     activeRoomIdRef.current = activeRoom?.id || null;
     setSearchQ('');
+    searchQRef.current = '';
+    setTypingUsers({});
     if (activeRoom) {
       socketRef.current?.emit('join_room', { roomId: activeRoom.id });
       loadMessages(activeRoom.id, '');
@@ -699,6 +721,7 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
                       roomId: activeRoom.id,
                       fullName: currentUser.fullName,
                     });
+                    apiFetch(`/api/chat/rooms/${activeRoom.id}/typing`, { method: 'POST' }).catch(() => {});
                   }
                 }}
                 placeholder="Nhập tin nhắn... (@ để nhắc tên, Enter để gửi)"

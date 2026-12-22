@@ -199,6 +199,25 @@ export default function HomePage() {
     };
     checkAgentUpdate();
     const updateTimer = setInterval(checkAgentUpdate, 5 * 60 * 1000);
+    const chatHeartbeat = setInterval(() => {
+      apiFetch('/api/chat/sync')
+        .then((data: any) => {
+          const m = data?.latestIncoming;
+          if (!m || !m.id || m.senderId === user.id) return;
+          if (seenMsgIdsRef.current.has(m.id)) return;
+          seenMsgIdsRef.current.add(m.id);
+          if (activeTabRef.current !== 'chat' || document.hidden) {
+            const preview = m.messageType === 'STICKER' ? '[Sticker]' : m.content || 'Tin nhắn mới';
+            setUnreadChatCount((c) => {
+              const next = c + 1;
+              document.title = `(${next}) CorpNet Workspace`;
+              return next;
+            });
+            pushNotif(`${m.sender?.fullName || 'Đồng nghiệp'}: ${preview}`, 'chat');
+          }
+        })
+        .catch(() => {});
+    }, 2500);
     const onLocalTicketRefresh = () => refreshTicketBadge(user);
     window.addEventListener('lanhr:tickets-updated', onLocalTicketRefresh);
     const token = localStorage.getItem('lan_hr_token');
@@ -319,6 +338,7 @@ export default function HomePage() {
 
     return () => {
       clearInterval(updateTimer);
+      clearInterval(chatHeartbeat);
       window.removeEventListener('lanhr:tickets-updated', onLocalTicketRefresh);
       socket.disconnect();
     };

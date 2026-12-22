@@ -34,6 +34,22 @@ export class ChatController {
     return this.chatService.listRooms(req.user.id);
   }
 
+  @Get('sync')
+  sync(@Req() req: any, @Query('roomId') roomId?: string) {
+    return this.chatService.syncState(req.user.id, roomId);
+  }
+
+  @Post('rooms/:roomId/typing')
+  setTyping(@Param('roomId') roomId: string, @Req() req: any) {
+    this.chatService.setTyping(roomId, req.user.id, req.user.fullName || req.user.username);
+    this.chatGateway.server.to(`room:${roomId}`).emit('user_typing', {
+      roomId,
+      userId: req.user.id,
+      fullName: req.user.fullName || req.user.username,
+    });
+    return { ok: true };
+  }
+
   @Post('rooms/group')
   createGroup(@Body() body: { name: string; memberIds: string[] }, @Req() req: any) {
     return this.chatService.createGroupRoom(req.user.id, body.name, body.memberIds);

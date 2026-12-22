@@ -3,7 +3,50 @@ import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class ChatService {
+  private typingMap = new Map<string, Map<string, { fullName: string; expiresAt: number }>>();
+  private presenceMap = new Map<string, number>();
+
   constructor(private prisma: PrismaService) {}
+
+  async touchPresence(userId: string) {
+    const prev = this.presenceMap.get(userId);
+    this.presenceMap.set(userId, Date.now());
+    if (!prev || Date.now() - prev > 20000) {
+      await this.prisma.user
+        .updateMany({ where: { id: userId, workStatus: 'OFFLINE' }, data: { workStatus: 'ONLINE' } })
+        .catch(() => {});
+    }
+  }
+
+  getOnlineUserIds(): string[] {
+    const now = Date.now();
+    const ids: string[] = [];
+    for (const [uid, ts] of this.presenceMap.entries()) {
+      if (now - ts < 25000) ids.push(uid);
+      else this.presenceMap.delete(uid);
+    }
+    return ids;
+  }
+
+  setTyping(roomId: string, userId: string, fullName: string) {
+    if (!this.typingMap.has(roomId)) this.typingMap.set(roomId, new Map());
+    this.typingMap.get(roomId)!.set(userId, { fullName, expiresAt: Date.now() + 3500 });
+  }
+
+  getTyping(roomId: string, excludeUserId: string) {
+    const roomMap = this.typingMap.get(roomId);
+    if (!roomMap) return [];
+    const now = Date.now();
+    const active: { userId: string; fullName: string }[] = [];
+    for (const [uid, val] of roomMap.entries()) {
+      if (val.expiresAt <= now) {
+        roomMap.delete(uid);
+      } else if (uid !== excludeUserId) {
+        active.push({ userId: uid, fullName: val.fullName });
+      }
+    }
+    return active;
+  }
 
   private async ensureMember(roomId: string, userId: string) {
     const m = await this.prisma.chatMember.findUnique({
@@ -230,5 +273,52 @@ export class ChatService {
       update: {},
       create: { announcementId, userId },
     });
+  }
+
+  async syncState(userId: string, roomId?: string) {
+    await this.touchPresence(userId);
+    const onlineIds = new Set(this.getOnlineUserIds());
+    const rooms = await this.listRooms(userId);
+    for (const r of rooms) {
+      for (const m of r.members || []) {
+        if (m.user && m.user.workStatus === 'OFFLINE' && onlineIds.has(m.user.id)) {
+          m.user.workStatus = 'ONLINE';
+        }
+      }
+    }
+
+    let messages: any[] | null = null;
+    let typingUsers: { userId: string; fullName: string }[] = [];
+    if (roomId) {
+      try {
+        messages = await this.listMessages(roomId, userId);
+        typingUsers = this.getTyping(roomId, userId);
+      } catch {
+        messages = null;
+      }
+    }
+
+    const since = new Date(Date.now() - 15000);
+    const roomIds = rooms.map((r) => r.id);
+    const latestIncoming =
+      roomIds.length > 0
+        ? await this.prisma.chatMessage.findFirst({
+            where: {
+              roomId: { in: roomIds },
+              senderId: { not: userId },
+              createdAt: { gte: since },
+            },
+            include: { sender: { select: { id: true, fullName: true } } },
+            orderBy: { createdAt: 'desc' },
+          })
+        : null;
+
+    return {
+      rooms,
+      messages,
+      typingUsers,
+      onlineUserIds: Array.from(onlineIds),
+      latestIncoming,
+    };
   }
 }
