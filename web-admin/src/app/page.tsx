@@ -18,6 +18,8 @@ import {
   Search,
   Download,
   X,
+  Settings,
+  Volume2,
 } from 'lucide-react';
 import { apiFetch, getSocketConfig } from '@/lib/api';
 import LoginView from '@/components/LoginView';
@@ -57,6 +59,19 @@ export default function HomePage() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
   const [checkedInToday, setCheckedInToday] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundStyle, setSoundStyle] = useState<'chime' | 'pop' | 'bell' | 'urgent'>('chime');
+  const [osNotifyEnabled, setOsNotifyEnabled] = useState(true);
+  const soundEnabledRef = useRef(true);
+  const soundStyleRef = useRef<'chime' | 'pop' | 'bell' | 'urgent'>('chime');
+  const osNotifyEnabledRef = useRef(true);
+  const [reqNewUsername, setReqNewUsername] = useState('');
+  const [reqCurrentPw, setReqCurrentPw] = useState('');
+  const [reqReason, setReqReason] = useState('');
+  const [reqMsg, setReqMsg] = useState('');
+  const [reqErr, setReqErr] = useState('');
+  const [myUnameReqs, setMyUnameReqs] = useState<any[]>([]);
   const [oldPw, setOldPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [pwErr, setPwErr] = useState('');
@@ -110,8 +125,59 @@ export default function HomePage() {
     }
   };
 
+  const playSoundByStyle = (style: 'chime' | 'pop' | 'bell' | 'urgent') => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const playTone = (freq: number, start: number, dur: number, type: OscillatorType = 'sine', vol = 0.08) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
+        gain.gain.setValueAtTime(vol, ctx.currentTime + start);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + start);
+        osc.stop(ctx.currentTime + start + dur);
+      };
+      if (style === 'pop') {
+        playTone(660, 0, 0.08, 'sine', 0.07);
+      } else if (style === 'bell') {
+        playTone(1046, 0, 0.25, 'triangle', 0.1);
+        playTone(1318, 0.14, 0.28, 'triangle', 0.09);
+      } else if (style === 'urgent') {
+        playTone(920, 0, 0.1, 'square', 0.05);
+        playTone(920, 0.14, 0.1, 'square', 0.05);
+        playTone(1180, 0.28, 0.16, 'square', 0.06);
+      } else {
+        playTone(880, 0, 0.12);
+        playTone(1174, 0.1, 0.16);
+      }
+    } catch {}
+  };
+
   useEffect(() => {
     if (!user) return;
+    try {
+      const raw = localStorage.getItem(`corpnet_prefs_${user.id}`);
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (typeof p.soundEnabled === 'boolean') {
+          setSoundEnabled(p.soundEnabled);
+          soundEnabledRef.current = p.soundEnabled;
+        }
+        if (p.soundStyle) {
+          setSoundStyle(p.soundStyle);
+          soundStyleRef.current = p.soundStyle;
+        }
+        if (typeof p.osNotifyEnabled === 'boolean') {
+          setOsNotifyEnabled(p.osNotifyEnabled);
+          osNotifyEnabledRef.current = p.osNotifyEnabled;
+        }
+      }
+    } catch {}
     refreshTicketBadge(user);
     refreshHrBadges(user);
     refreshTodayCheckin(user);
@@ -122,25 +188,8 @@ export default function HomePage() {
     const socket = io(url, { auth: { token }, transports });
 
     const playNotifySound = () => {
-      try {
-        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-        if (!AudioCtx) return;
-        const ctx = new AudioCtx();
-        const playTone = (freq: number, start: number, dur: number) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
-          gain.gain.setValueAtTime(0.08, ctx.currentTime + start);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(ctx.currentTime + start);
-          osc.stop(ctx.currentTime + start + dur);
-        };
-        playTone(880, 0, 0.12);
-        playTone(1174, 0.1, 0.16);
-      } catch {}
+      if (!soundEnabledRef.current) return;
+      playSoundByStyle(soundStyleRef.current);
     };
 
     const pushNotif = (text: string, tab: TabKey) => {
@@ -148,7 +197,7 @@ export default function HomePage() {
       setToastMsg({ text, tab });
       try {
         const agent = (window as any).lanHrAgent;
-        if (agent?.showOsNotification) {
+        if (osNotifyEnabledRef.current && agent?.showOsNotification) {
           agent.showOsNotification({ title: 'CorpNet Workspace', body: text });
         }
       } catch {}
@@ -197,6 +246,8 @@ export default function HomePage() {
       refreshHrBadges(user);
       if (ev.kind === 'USER_CREATION' && ['HR', 'SUPER_ADMIN'].includes(user.role)) {
         pushNotif(`Yêu cầu cấp user mới: ${ev.fullName}`, 'staff');
+      } else if (ev.kind === 'USERNAME_CHANGE' && user.role === 'SUPER_ADMIN') {
+        pushNotif(`Yêu cầu đổi tên đăng nhập: ${ev.currentUsername} → ${ev.newUsername}`, 'approvals');
       } else if (
         (ev.kind === 'LEAVE' || ev.kind === 'TIME_CORRECTION') &&
         ((user.role === 'LEADER' && ev.status === 'PENDING_LEADER' && ev.departmentId === user.departmentId) ||
@@ -213,6 +264,14 @@ export default function HomePage() {
         const label = ev.kind === 'LEAVE' ? 'Đơn nghỉ phép' : 'Yêu cầu sửa giờ';
         pushNotif(`${label} của ${ev.fullName} đã qua Leader, chờ HR duyệt`, 'leaves');
       } else if (ev.userId === user.id || ev.requestedById === user.id) {
+        if (ev.kind === 'USERNAME_CHANGE') {
+          apiFetch('/api/auth/me').then(setUser).catch(() => {});
+          pushNotif(
+            `Yêu cầu đổi tên đăng nhập (${ev.newUsername}): ${ev.status === 'APPROVED' ? 'ĐÃ ĐƯỢC DEV DUYỆT' : 'BỊ TỪ CHỐI'}`,
+            'dashboard',
+          );
+          return;
+        }
         const statusText =
           ev.status === 'APPROVED' ? 'ĐÃ ĐƯỢC DUYỆT' : ev.status === 'REJECTED' ? 'BỊ TỪ CHỐI' : 'ĐÃ CHUYỂN HR DUYỆT';
         pushNotif(`Yêu cầu của bạn (${ev.fullName || 'Hồ sơ'}): ${statusText}`, ev.kind === 'USER_CREATION' ? 'staff' : 'leaves');
@@ -495,6 +554,19 @@ export default function HomePage() {
         </nav>
 
         <div className="p-3 border-t border-slate-800 space-y-1">
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsOpen(true);
+              setReqMsg('');
+              setReqErr('');
+              apiFetch('/api/hr/username-change-requests').then(setMyUnameReqs).catch(() => {});
+            }}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 hover:text-white"
+          >
+            <Settings className="w-4 h-4" />
+            Cài đặt & Đổi Username
+          </button>
           <a
             href="/api/download-agent-zip"
             className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-blue-400 hover:bg-slate-800 hover:text-blue-300"
@@ -555,6 +627,20 @@ export default function HomePage() {
             <span className="hidden sm:inline-block px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-medium">
               {user.department?.name || 'Toàn công ty'}
             </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsOpen(true);
+                setReqMsg('');
+                setReqErr('');
+                apiFetch('/api/hr/username-change-requests').then(setMyUnameReqs).catch(() => {});
+              }}
+              className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 transition"
+              title="Cài đặt âm thanh & Đổi tên đăng nhập"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
 
             {/* Notification Bell with History */}
             <div className="relative">
@@ -774,6 +860,193 @@ export default function HomePage() {
           {activeTab === 'staff' && <StaffManagementView currentUser={user} />}
           {activeTab === 'network' && <NetworkAndItView currentUser={user} />}
         </main>
+
+        {/* Personal Settings & Username Change Modal */}
+        {settingsOpen && (
+          <div
+            onClick={() => setSettingsOpen(false)}
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col"
+            >
+              <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                <div className="flex items-center gap-2">
+                  <Settings className="w-4 h-4 text-slate-700" />
+                  <h3 className="text-sm font-bold text-slate-900">Cài Đặt Cá Nhân & Tài Khoản</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-5 overflow-y-auto text-xs">
+                {/* Sound & Notification Preferences */}
+                <div className="space-y-3">
+                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <Volume2 className="w-4 h-4 text-blue-600" /> Âm thanh & Thông báo
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                    <label className="flex items-center justify-between cursor-pointer">
+                      <span className="font-medium text-slate-700">Bật âm thanh khi có tin nhắn / thông báo mới</span>
+                      <input
+                        type="checkbox"
+                        checked={soundEnabled}
+                        onChange={(e) => {
+                          const v = e.target.checked;
+                          setSoundEnabled(v);
+                          soundEnabledRef.current = v;
+                          localStorage.setItem(
+                            `corpnet_prefs_${user.id}`,
+                            JSON.stringify({ soundEnabled: v, soundStyle, osNotifyEnabled }),
+                          );
+                        }}
+                      />
+                    </label>
+                    <label className="flex items-center justify-between cursor-pointer">
+                      <span className="font-medium text-slate-700">Hiện popup thông báo Windows (App Desktop)</span>
+                      <input
+                        type="checkbox"
+                        checked={osNotifyEnabled}
+                        onChange={(e) => {
+                          const v = e.target.checked;
+                          setOsNotifyEnabled(v);
+                          osNotifyEnabledRef.current = v;
+                          localStorage.setItem(
+                            `corpnet_prefs_${user.id}`,
+                            JSON.stringify({ soundEnabled, soundStyle, osNotifyEnabled: v }),
+                          );
+                        }}
+                      />
+                    </label>
+                    <div className="flex items-center gap-2 pt-1">
+                      <select
+                        value={soundStyle}
+                        onChange={(e) => {
+                          const st = e.target.value as 'chime' | 'pop' | 'bell' | 'urgent';
+                          setSoundStyle(st);
+                          soundStyleRef.current = st;
+                          localStorage.setItem(
+                            `corpnet_prefs_${user.id}`,
+                            JSON.stringify({ soundEnabled, soundStyle: st, osNotifyEnabled }),
+                          );
+                          playSoundByStyle(st);
+                        }}
+                        className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+                      >
+                        <option value="chime">Chuông đôi mặc định (Ting-ting)</option>
+                        <option value="pop">Nhẹ nhàng (Pop)</option>
+                        <option value="bell">Chuông ngân rõ (Bell)</option>
+                        <option value="urgent">Khẩn cấp (Nhịp nhanh)</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => playSoundByStyle(soundStyle)}
+                        className="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold"
+                      >
+                        Nghe thử
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Request Username Change */}
+                <div className="space-y-3 pt-3 border-t border-slate-200">
+                  <div>
+                    <div className="font-bold text-slate-900">Xin đổi tên đăng nhập (Cần Dev duyệt)</div>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Tên đăng nhập hiện tại: <b className="font-mono text-blue-700">{user.username}</b>. Bắt buộc nhập lại mật khẩu hiện tại để xác thực.
+                    </p>
+                  </div>
+                  {reqMsg && <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">{reqMsg}</div>}
+                  {reqErr && <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 font-semibold">{reqErr}</div>}
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setReqMsg('');
+                      setReqErr('');
+                      try {
+                        await apiFetch('/api/hr/username-change-requests', {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            newUsername: reqNewUsername.trim().toLowerCase(),
+                            password: reqCurrentPw,
+                            reason: reqReason.trim() || undefined,
+                          }),
+                        });
+                        setReqNewUsername('');
+                        setReqCurrentPw('');
+                        setReqReason('');
+                        setReqMsg('Đã gửi yêu cầu đổi tên đăng nhập tới Dev Admin duyệt!');
+                        apiFetch('/api/hr/username-change-requests').then(setMyUnameReqs).catch(() => {});
+                      } catch (err: any) {
+                        setReqErr(err.message || 'Không thể gửi yêu cầu');
+                      }
+                    }}
+                    className="space-y-2.5"
+                  >
+                    <input
+                      required
+                      placeholder="Tên đăng nhập mới muốn đổi (VD: hieu.sale)"
+                      value={reqNewUsername}
+                      onChange={(e) => setReqNewUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''))}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
+                    />
+                    <input
+                      required
+                      type="password"
+                      placeholder="Nhập lại mật khẩu hiện tại để xác nhận *"
+                      value={reqCurrentPw}
+                      onChange={(e) => setReqCurrentPw(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                    />
+                    <input
+                      placeholder="Lý do đổi tên (tùy chọn)"
+                      value={reqReason}
+                      onChange={(e) => setReqReason(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+                    >
+                      Gửi yêu cầu đổi Username tới Dev
+                    </button>
+                  </form>
+
+                  {myUnameReqs.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="text-[11px] font-bold text-slate-600">Lịch sử yêu cầu đổi Username:</div>
+                      {myUnameReqs.slice(0, 5).map((r) => (
+                        <div key={r.id} className="p-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
+                          <span className="font-mono">
+                            {r.currentUsername} → <b>{r.newUsername}</b>
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              r.status === 'APPROVED'
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : r.status === 'REJECTED'
+                                ? 'bg-red-100 text-red-700'
+                                : 'bg-amber-100 text-amber-700'
+                            }`}
+                          >
+                            {r.status === 'APPROVED' ? 'Đã duyệt' : r.status === 'REJECTED' ? 'Từ chối' : 'Chờ Dev duyệt'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Ctrl+K Command Palette */}
         {cmdOpen && (

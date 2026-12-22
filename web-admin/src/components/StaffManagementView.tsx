@@ -30,7 +30,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
 
   // Edit Employee Modal
   const [editUser, setEditUser] = useState<any>(null);
-  const [editForm, setEditForm] = useState({ fullName: '', phone: '', cccdLast4: '', role: 'STAFF', departmentId: '' });
+  const [editForm, setEditForm] = useState({ fullName: '', username: '', phone: '', cccdLast4: '', role: 'STAFF', departmentId: '' });
   const [resetResult, setResetResult] = useState<{ username: string; tempPassword: string } | null>(null);
   const [copiedPwId, setCopiedPwId] = useState<string | null>(null);
 
@@ -201,6 +201,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
     setResetResult(null);
     setEditForm({
       fullName: u.fullName || '',
+      username: u.username || '',
       phone: u.phone || '',
       cccdLast4: u.cccdLast4 || '',
       role: u.role || 'STAFF',
@@ -221,6 +222,9 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
         method: 'PATCH',
         body: JSON.stringify({
           fullName: editForm.fullName.trim(),
+          ...(currentUser.role === 'SUPER_ADMIN' && editForm.username.trim()
+            ? { username: editForm.username.trim().toLowerCase() }
+            : {}),
           phone: editForm.phone.trim() || null,
           cccdLast4: editForm.cccdLast4.trim() || null,
           role: editForm.role,
@@ -1005,6 +1009,21 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
                         className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs disabled:bg-slate-50"
                       />
                     </div>
+                    {currentUser.role === 'SUPER_ADMIN' && (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Tên đăng nhập (Dev Super Admin có thể đổi trực tiếp)
+                        </label>
+                        <input
+                          required
+                          value={editForm.username}
+                          onChange={(e) =>
+                            setEditForm({ ...editForm, username: e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, '') })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-blue-300 bg-blue-50/40 text-xs font-mono font-semibold text-blue-800"
+                        />
+                      </div>
+                    )}
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className="block text-xs font-semibold text-slate-600 mb-1">Số điện thoại</label>

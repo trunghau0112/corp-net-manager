@@ -63,6 +63,7 @@ model User {
   assets              Asset[]
   announcementReads   AnnouncementRead[]
   documents           EmployeeDocument[]
+  usernameChangeReqs  UsernameChangeRequest[]
 }
 
 model SystemSetting {
@@ -367,4 +368,18 @@ model CompanyHoliday {
   note        String?
   createdById String?
   createdAt   DateTime @default(now())
+}
+
+model UsernameChangeRequest {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentUsername String
+  newUsername     String
+  reason          String?
+  status          String   @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewedById    String?
+  rejectedReason  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }

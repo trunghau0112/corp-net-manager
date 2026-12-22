@@ -61,8 +61,8 @@ export class HrController {
 
   @Roles('HR', 'SUPER_ADMIN')
   @Patch('users/:id')
-  updateUser(@Param('id') id: string, @Body() body: any) {
-    return this.hrService.updateUser(id, body);
+  updateUser(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+    return this.hrService.updateUser(id, body, req.user.role);
   }
 
   @Roles('HR', 'IT_HELPDESK', 'SUPER_ADMIN')
@@ -191,6 +191,29 @@ export class HrController {
   @Get('approvals')
   getUnifiedApprovals(@Req() req: any) {
     return this.hrService.getUnifiedApprovals(req.user);
+  }
+
+  @Post('username-change-requests')
+  requestUsernameChange(
+    @Req() req: any,
+    @Body() body: { newUsername: string; password: string; reason?: string },
+  ) {
+    return this.hrService.requestUsernameChange(req.user.id, body);
+  }
+
+  @Get('username-change-requests')
+  listUsernameChangeRequests(@Req() req: any) {
+    return this.hrService.listUsernameChangeRequests(req.user);
+  }
+
+  @Roles('SUPER_ADMIN')
+  @Post('username-change-requests/:id/review')
+  reviewUsernameChange(
+    @Param('id') id: string,
+    @Body() body: { action: 'APPROVE' | 'REJECT'; rejectedReason?: string },
+    @Req() req: any,
+  ) {
+    return this.hrService.reviewUsernameChange(id, req.user.id, body.action, body.rejectedReason);
   }
 
   @Get('leave-quotas')

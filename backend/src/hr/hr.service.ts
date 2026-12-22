@@ -154,11 +154,32 @@ export class HrService {
     return safe;
   }
 
-  async updateUser(id: string, dto: any) {
+  async updateUser(id: string, dto: any, actorRole?: string) {
     const data: any = { ...dto };
     delete data.password;
     delete data.passwordHash;
     delete data.lastPlainPassword;
+
+    if (data.username !== undefined) {
+      if (actorRole !== 'SUPER_ADMIN') {
+        delete data.username;
+      } else {
+        const nextUname = String(data.username).trim().toLowerCase();
+        if (!/^[a-z0-9._-]{3,32}$/.test(nextUname)) {
+          throw new BadRequestException(
+            'Tên đăng nhập mới phải dài 3-32 ký tự, chỉ gồm chữ thường, số, dấu chấm, gạch dưới hoặc gạch ngang',
+          );
+        }
+        const conflict = await this.prisma.user.findFirst({
+          where: { username: nextUname, id: { not: id } },
+        });
+        if (conflict) {
+          throw new BadRequestException(`Tên đăng nhập "${nextUname}" đã có người sử dụng`);
+        }
+        data.username = nextUname;
+      }
+    }
+
     const updated = await this.prisma.user.update({
       where: { id },
       data,
@@ -1368,7 +1389,141 @@ export class HrService {
       }
     }
 
+    if (currentUser.role === 'SUPER_ADMIN') {
+      const unameReqs = await this.prisma.usernameChangeRequest.findMany({
+        where: { status: 'PENDING' },
+        include: { user: { include: { department: true } } },
+        orderBy: { createdAt: 'desc' },
+      });
+      for (const ur of unameReqs) {
+        items.push({
+          id: ur.id,
+          kind: 'USERNAME_CHANGE',
+          title: `Xin đổi tên đăng nhập: ${ur.currentUsername} → ${ur.newUsername}`,
+          requesterName: ur.user.fullName,
+          requesterCode: ur.user.employeeCode,
+          departmentName: ur.user.department?.name || 'Chưa phân nhóm',
+          status: ur.status,
+          createdAt: ur.createdAt,
+          payload: ur,
+          context: {},
+        });
+      }
+    }
+
     items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     return items;
+  }
+
+  async requestUsernameChange(
+    userId: string,
+    dto: { newUsername: string; password: string; reason?: string },
+  ) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('Không tìm thấy tài khoản');
+    const valid = await bcrypt.compare(String(dto.password || ''), user.passwordHash);
+    if (!valid) {
+      throw new BadRequestException('Mật khẩu hiện tại không chính xác');
+    }
+    const nextUname = String(dto.newUsername || '').trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,32}$/.test(nextUname)) {
+      throw new BadRequestException(
+        'Tên đăng nhập mới phải dài 3-32 ký tự, chỉ gồm chữ thường a-z, số 0-9, dấu chấm, _ hoặc -',
+      );
+    }
+    if (nextUname === user.username) {
+      throw new BadRequestException('Tên đăng nhập mới trùng với tên đăng nhập hiện tại');
+    }
+    const conflict = await this.prisma.user.findUnique({ where: { username: nextUname } });
+    if (conflict) {
+      throw new BadRequestException(`Tên đăng nhập "${nextUname}" đã tồn tại`);
+    }
+    const existingPending = await this.prisma.usernameChangeRequest.findFirst({
+      where: { userId, status: 'PENDING' },
+    });
+    if (existingPending) {
+      throw new BadRequestException('Bạn đang có một yêu cầu đổi tên đăng nhập chờ Dev duyệt');
+    }
+    const req = await this.prisma.usernameChangeRequest.create({
+      data: {
+        userId,
+        currentUsername: user.username,
+        newUsername: nextUname,
+        reason: dto.reason?.trim() || null,
+        status: 'PENDING',
+      },
+    });
+    this.emitEvent('hr_request_created', {
+      kind: 'USERNAME_CHANGE',
+      id: req.id,
+      userId,
+      fullName: user.fullName,
+      currentUsername: user.username,
+      newUsername: nextUname,
+    });
+    return req;
+  }
+
+  async listUsernameChangeRequests(currentUser: any) {
+    const where: any = currentUser.role === 'SUPER_ADMIN' ? {} : { userId: currentUser.id };
+    return this.prisma.usernameChangeRequest.findMany({
+      where,
+      include: { user: { select: { id: true, fullName: true, employeeCode: true, role: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+  }
+
+  async reviewUsernameChange(
+    id: string,
+    reviewerId: string,
+    action: 'APPROVE' | 'REJECT',
+    rejectedReason?: string,
+  ) {
+    const req = await this.prisma.usernameChangeRequest.findUnique({
+      where: { id },
+      include: { user: true },
+    });
+    if (!req || req.status !== 'PENDING') {
+      throw new BadRequestException('Yêu cầu không tồn tại hoặc đã được xử lý');
+    }
+    if (action === 'APPROVE') {
+      const conflict = await this.prisma.user.findFirst({
+        where: { username: req.newUsername, id: { not: req.userId } },
+      });
+      if (conflict) {
+        throw new BadRequestException(`Tên đăng nhập "${req.newUsername}" đã có người khác dùng`);
+      }
+      await this.prisma.user.update({
+        where: { id: req.userId },
+        data: { username: req.newUsername },
+      });
+      await this.prisma.auditLog.create({
+        data: {
+          actorId: reviewerId,
+          action: 'CHANGE_USERNAME',
+          targetType: 'USER',
+          targetId: req.userId,
+          detailsJson: JSON.stringify({ from: req.currentUsername, to: req.newUsername }),
+        },
+      });
+    }
+    const updated = await this.prisma.usernameChangeRequest.update({
+      where: { id },
+      data: {
+        status: action === 'APPROVE' ? 'APPROVED' : 'REJECTED',
+        reviewedById: reviewerId,
+        rejectedReason: action === 'REJECT' ? rejectedReason || null : null,
+      },
+    });
+    this.emitEvent('hr_request_updated', {
+      kind: 'USERNAME_CHANGE',
+      id: updated.id,
+      userId: req.userId,
+      fullName: req.user.fullName,
+      status: updated.status,
+      newUsername: req.newUsername,
+    });
+    return updated;
   }
 }

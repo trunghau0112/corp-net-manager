@@ -74,6 +74,14 @@ export default function ApprovalsView({ currentUser }: { currentUser: any }) {
         if (!approve) throw new Error('Yêu cầu quên mật khẩu chỉ hỗ trợ Cấp lại MK');
         const res = await apiFetch(`/api/auth/reset-requests/${item.id}/approve`, { method: 'POST' });
         setMsg(`Đã cấp lại mật khẩu tạm: ${res.tempPassword || '123456'}`);
+      } else if (item.kind === 'USERNAME_CHANGE') {
+        await apiFetch(`/api/hr/username-change-requests/${item.id}/review`, {
+          method: 'POST',
+          body: JSON.stringify({
+            action: approve ? 'APPROVE' : 'REJECT',
+            rejectedReason: rejectReason || undefined,
+          }),
+        });
       }
       if (!msg) setMsg(approve ? `Đã phê duyệt: ${item.title}` : `Đã từ chối: ${item.title}`);
       setRejectReason('');
@@ -116,6 +124,7 @@ export default function ApprovalsView({ currentUser }: { currentUser: any }) {
                 ['LEAVE', 'Nghỉ / Gặp khách'],
                 ['TIME_CORRECTION', 'Sửa giờ'],
                 ['USER_CREATION', 'Cấp User'],
+                ['USERNAME_CHANGE', 'Đổi User'],
                 ['DEVICE_CHANGE', 'Đổi máy'],
               ].map(([k, label]) => (
                 <button
@@ -239,6 +248,15 @@ export default function ApprovalsView({ currentUser }: { currentUser: any }) {
                   <>
                     <div><b>Hostname mới:</b> {selected.payload.hostname} · <b>IP:</b> {selected.payload.ipAddress}</div>
                     <div><b>UUID:</b> {selected.payload.hardwareUuid}</div>
+                  </>
+                )}
+                {selected.kind === 'USERNAME_CHANGE' && (
+                  <>
+                    <div>
+                      <b>Tên đăng nhập cũ:</b> <span className="font-mono">{selected.payload.currentUsername}</span> →{' '}
+                      <b>Tên mới xin đổi:</b> <span className="font-mono text-blue-700">{selected.payload.newUsername}</span>
+                    </div>
+                    <div><b>Lý do:</b> {selected.payload.reason || 'Không ghi chú'}</div>
                   </>
                 )}
                 {selected.kind === 'PASSWORD_RESET' && (
