@@ -177,7 +177,7 @@ export class AuthService implements OnModuleInit {
       { expiresIn: '7d' },
     );
 
-    const { passwordHash, ...safeUser } = user;
+    const { passwordHash, lastPlainPassword, ...safeUser } = user;
     return { token, user: safeUser };
   }
 
@@ -195,7 +195,7 @@ export class AuthService implements OnModuleInit {
     const passwordHash = await bcrypt.hash(newPassword, 10);
     await this.prisma.user.update({
       where: { id: userId },
-      data: { passwordHash, mustChangePassword: false },
+      data: { passwordHash, lastPlainPassword: newPassword, mustChangePassword: false },
     });
     return { success: true, message: 'Đổi mật khẩu thành công' };
   }
@@ -246,9 +246,29 @@ export class AuthService implements OnModuleInit {
   }
 
   async listPasswordResetRequests() {
-    return this.prisma.passwordResetRequest.findMany({
+    const reqs = await this.prisma.passwordResetRequest.findMany({
       orderBy: { createdAt: 'desc' },
       take: 50,
+    });
+    const userIds = Array.from(new Set(reqs.map((r) => r.userId)));
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, fullName: true, employeeCode: true, phone: true, cccdLast4: true },
+    });
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    return reqs.map((r) => {
+      const u = userMap.get(r.userId);
+      const info = (r.verificationInfo || '').trim();
+      const matchPhone = !!(u?.phone && info && u.phone.endsWith(info));
+      const matchCccd = !!(u?.cccdLast4 && info && u.cccdLast4 === info);
+      return {
+        ...r,
+        userFullName: u?.fullName || null,
+        userEmployeeCode: u?.employeeCode || null,
+        userPhone: u?.phone || null,
+        userCccdLast4: u?.cccdLast4 || null,
+        verifiedMatch: matchPhone || matchCccd,
+      };
     });
   }
 
@@ -263,7 +283,7 @@ export class AuthService implements OnModuleInit {
 
     await this.prisma.user.update({
       where: { id: req.userId },
-      data: { passwordHash, mustChangePassword: true },
+      data: { passwordHash, lastPlainPassword: tempPassword, mustChangePassword: true },
     });
 
     const updated = await this.prisma.passwordResetRequest.update({
@@ -284,7 +304,7 @@ export class AuthService implements OnModuleInit {
       include: { department: true, shift: true },
     });
     if (!user) throw new NotFoundException();
-    const { passwordHash, ...safe } = user;
+    const { passwordHash, lastPlainPassword, ...safe } = user;
     return safe;
   }
 

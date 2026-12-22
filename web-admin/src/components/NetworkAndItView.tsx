@@ -244,7 +244,11 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
     }
   };
 
+  const [creatingTicketId, setCreatingTicketId] = useState<string | null>(null);
+
   const quickCreateUserFromTicket = async (t: any) => {
+    if (creatingTicketId === t.id || t.status === 'RESOLVED') return;
+    setCreatingTicketId(t.id);
     try {
       const nameMatch = t.description.match(/Họ tên:\s*([^|]+)/);
       const phoneMatch = t.description.match(/SĐT:\s*([^|]+)/);
@@ -289,8 +293,11 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
       });
       setMsg(`Đã tạo user ${uname} và phản hồi tự động vào Ticket!`);
       load();
+      window.dispatchEvent(new Event('lanhr:tickets-updated'));
     } catch (e: any) {
       setMsg(`Lỗi tạo user: ${e.message}`);
+    } finally {
+      setCreatingTicketId(null);
     }
   };
 
@@ -382,19 +389,65 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
             <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
               <tr>
                 <th className="px-4 py-2.5">Tài khoản</th>
+                <th className="px-4 py-2.5">Đối chiếu SĐT / CCCD</th>
                 <th className="px-4 py-2.5">IP / Máy yêu cầu</th>
                 <th className="px-4 py-2.5">Trạng thái</th>
-                <th className="px-4 py-2.5">MK Tạm</th>
+                <th className="px-4 py-2.5">MK Tạm (Gửi tự động về màn hình Quên MK)</th>
                 <th className="px-4 py-2.5 text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {resetReqs.map((r) => (
                 <tr key={r.id}>
-                  <td className="px-4 py-2.5 font-semibold">{r.username}</td>
+                  <td className="px-4 py-2.5">
+                    <div className="font-semibold text-slate-900">{r.username}</div>
+                    {r.userFullName && (
+                      <div className="text-[11px] text-slate-500">
+                        {r.userFullName} ({r.userEmployeeCode})
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <div className="font-mono text-slate-700">
+                      NV nhập: <b>{r.verificationInfo || '-'}</b>
+                    </div>
+                    <div className="text-[11px] text-slate-500 font-mono">
+                      Hồ sơ: SĐT {r.userPhone || '-'} | CCCD *{r.userCccdLast4 || '----'}
+                    </div>
+                    <span
+                      className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                        r.verifiedMatch ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+                      }`}
+                    >
+                      {r.verifiedMatch ? 'Khớp hồ sơ' : 'Chưa khớp'}
+                    </span>
+                  </td>
                   <td className="px-4 py-2.5 font-mono text-slate-500">{r.requestIp} ({r.requestHostname || '-'})</td>
                   <td className="px-4 py-2.5">{r.status}</td>
-                  <td className="px-4 py-2.5 font-mono font-bold text-blue-700">{r.tempPassword || '-'}</td>
+                  <td className="px-4 py-2.5">
+                    {r.tempPassword ? (
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-blue-700">{r.tempPassword}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(
+                                `Tài khoản: ${r.username}\nMật khẩu tạm 1 lần: ${r.tempPassword}`,
+                              );
+                              setMsg(`Đã copy MK tạm của ${r.username}`);
+                            }}
+                            className="text-[10px] text-blue-600 hover:underline font-semibold"
+                          >
+                            Copy
+                          </button>
+                        </div>
+                        <div className="text-[10px] text-slate-500">Đã trả về màn hình Quên MK của NV (15p)</div>
+                      </div>
+                    ) : (
+                      '-'
+                    )}
+                  </td>
                   <td className="px-4 py-2.5 text-right">
                     {r.status === 'PENDING' && (
                       <button
@@ -783,14 +836,15 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {['HR', 'IT_HELPDESK', 'SUPER_ADMIN'].includes(currentUser.role) &&
+                    {isItOrAdmin &&
                       t.title.startsWith('[Cấp User Mới]') &&
                       t.status !== 'RESOLVED' && (
                         <button
+                          disabled={creatingTicketId === t.id}
                           onClick={() => quickCreateUserFromTicket(t)}
-                          className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
+                          className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-semibold"
                         >
-                          Tạo User & Trả kết quả
+                          {creatingTicketId === t.id ? 'Đang tạo...' : 'Tạo User & Trả kết quả'}
                         </button>
                       )}
                     {isItOrAdmin && t.status === 'OPEN' && (
@@ -830,6 +884,7 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
                         try {
                           await apiFetch(`/api/devices/tickets/${t.id}/delete`, { method: 'POST' });
                           load();
+                          window.dispatchEvent(new Event('lanhr:tickets-updated'));
                         } catch (e: any) {
                           setMsg(`Lỗi xóa Ticket: ${e.message}`);
                         }

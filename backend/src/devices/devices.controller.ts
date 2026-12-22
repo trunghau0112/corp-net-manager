@@ -95,7 +95,9 @@ export class DevicesController {
 
   @Post('tickets/:id/delete')
   async deleteTicket(@Param('id') id: string, @Req() req: any) {
-    return this.devicesService.deleteTicket(id, req.user);
+    const res = await this.devicesService.deleteTicket(id, req.user);
+    this.chatGateway.server.emit('ticket_updated', { id });
+    return res;
   }
 
   @Roles('IT_HELPDESK', 'HR', 'SUPER_ADMIN')

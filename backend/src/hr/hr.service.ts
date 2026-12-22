@@ -69,11 +69,16 @@ export class HrService {
       orderBy: { employeeCode: 'asc' },
     });
 
-    return users.map(({ passwordHash, ...u }) => {
+    const canSeePasswords = ['IT_HELPDESK', 'SUPER_ADMIN'].includes(currentUser.role);
+    return users.map(({ passwordHash, lastPlainPassword, ...u }) => {
       const now = new Date();
       const validQuotas = u.leaveQuotas.filter((q) => !q.expiresAt || q.expiresAt >= now);
       const remainingLeaveDays = validQuotas.reduce((acc, q) => acc + Math.max(0, q.totalDays - q.usedDays), 0);
-      return { ...u, remainingLeaveDays };
+      return {
+        ...u,
+        ...(canSeePasswords ? { lastPlainPassword: lastPlainPassword || null } : {}),
+        remainingLeaveDays,
+      };
     });
   }
 
@@ -89,12 +94,14 @@ export class HrService {
     shiftId?: string;
     allowExternalAccess?: boolean;
   }) {
-    const passwordHash = await bcrypt.hash(dto.password || '123456', 10);
+    const plainPassword = dto.password || '123456';
+    const passwordHash = await bcrypt.hash(plainPassword, 10);
     const user = await this.prisma.user.create({
       data: {
         employeeCode: dto.employeeCode.trim(),
         username: dto.username.trim().toLowerCase(),
         passwordHash,
+        lastPlainPassword: plainPassword,
         fullName: dto.fullName.trim(),
         phone: dto.phone,
         cccdLast4: dto.cccdLast4,
@@ -143,7 +150,7 @@ export class HrService {
       },
     });
 
-    const { passwordHash: _, ...safe } = user;
+    const { passwordHash: _, lastPlainPassword: __, ...safe } = user;
     return safe;
   }
 
@@ -151,12 +158,13 @@ export class HrService {
     const data: any = { ...dto };
     delete data.password;
     delete data.passwordHash;
+    delete data.lastPlainPassword;
     const updated = await this.prisma.user.update({
       where: { id },
       data,
       include: { department: true },
     });
-    const { passwordHash, ...safe } = updated;
+    const { passwordHash, lastPlainPassword, ...safe } = updated;
     return safe;
   }
 
@@ -168,7 +176,7 @@ export class HrService {
     const passwordHash = await bcrypt.hash(tempPassword, 10);
     await this.prisma.user.update({
       where: { id },
-      data: { passwordHash, mustChangePassword: true },
+      data: { passwordHash, lastPlainPassword: tempPassword, mustChangePassword: true },
     });
     await this.prisma.auditLog.create({
       data: {

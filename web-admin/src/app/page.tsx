@@ -60,7 +60,11 @@ export default function HomePage() {
   const [newPw, setNewPw] = useState('');
   const [pwErr, setPwErr] = useState('');
 
-  const refreshTicketBadge = () => {
+  const refreshTicketBadge = (u: any = user) => {
+    if (!u || !['IT_HELPDESK', 'SUPER_ADMIN'].includes(u.role)) {
+      setOpenTicketCount(0);
+      return;
+    }
     apiFetch('/api/devices/tickets')
       .then((list: any[]) => {
         setOpenTicketCount(list.filter((t) => t.status === 'OPEN').length);
@@ -91,8 +95,10 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!user) return;
-    refreshTicketBadge();
+    refreshTicketBadge(user);
     refreshHrBadges(user);
+    const onLocalTicketRefresh = () => refreshTicketBadge(user);
+    window.addEventListener('lanhr:tickets-updated', onLocalTicketRefresh);
     const token = localStorage.getItem('lan_hr_token');
     const { url, transports } = getSocketConfig();
     const socket = io(url, { auth: { token }, transports });
@@ -149,15 +155,15 @@ export default function HomePage() {
     });
 
     socket.on('ticket_created', (t: any) => {
-      refreshTicketBadge();
+      refreshTicketBadge(user);
       if (['IT_HELPDESK', 'SUPER_ADMIN'].includes(user.role)) {
         pushNotif(`Ticket mới từ ${t.user?.fullName || 'Nhân viên'}: ${t.title}`, 'network');
       }
     });
 
     socket.on('ticket_updated', (t: any) => {
-      refreshTicketBadge();
-      if (t.userId === user.id || ['IT_HELPDESK', 'SUPER_ADMIN'].includes(user.role)) {
+      refreshTicketBadge(user);
+      if (t?.title && t?.status && (t.userId === user.id || ['IT_HELPDESK', 'SUPER_ADMIN'].includes(user.role))) {
         const assignee = t.assignedTo?.fullName ? ` (${t.assignedTo.fullName} phụ trách)` : '';
         pushNotif(`Cập nhật Ticket "${t.title}": ${t.status}${assignee}`, 'network');
       }
@@ -202,6 +208,7 @@ export default function HomePage() {
     });
 
     return () => {
+      window.removeEventListener('lanhr:tickets-updated', onLocalTicketRefresh);
       socket.disconnect();
     };
   }, [user?.id]);

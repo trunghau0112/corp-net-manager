@@ -30,7 +30,9 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
 
   // Edit Employee Modal
   const [editUser, setEditUser] = useState<any>(null);
-  const [editForm, setEditForm] = useState({ fullName: '', phone: '', role: 'STAFF', departmentId: '' });
+  const [editForm, setEditForm] = useState({ fullName: '', phone: '', cccdLast4: '', role: 'STAFF', departmentId: '' });
+  const [resetResult, setResetResult] = useState<{ username: string; tempPassword: string } | null>(null);
+  const [copiedPwId, setCopiedPwId] = useState<string | null>(null);
 
   // Employee Documents Modal
   const [docUser, setDocUser] = useState<any>(null);
@@ -68,6 +70,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
   const [annContent, setAnnContent] = useState('');
 
   const isHrOrAdmin = ['HR', 'SUPER_ADMIN'].includes(currentUser.role);
+  const isItOrAdmin = ['IT_HELPDESK', 'SUPER_ADMIN'].includes(currentUser.role);
   const isLeader = currentUser.role === 'LEADER';
   const isBasicStaff = ['STAFF', 'FIELD_SALE'].includes(currentUser.role);
 
@@ -179,9 +182,11 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
     setEditUser(u);
     setDocUser(u);
     setDrawerTab(tab);
+    setResetResult(null);
     setEditForm({
       fullName: u.fullName || '',
       phone: u.phone || '',
+      cccdLast4: u.cccdLast4 || '',
       role: u.role || 'STAFF',
       departmentId: u.departmentId || u.department?.id || '',
     });
@@ -201,6 +206,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
         body: JSON.stringify({
           fullName: editForm.fullName.trim(),
           phone: editForm.phone.trim() || null,
+          cccdLast4: editForm.cccdLast4.trim() || null,
           role: editForm.role,
           departmentId: editForm.departmentId || null,
         }),
@@ -629,6 +635,13 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
               className="px-3 py-2 rounded border border-slate-300 text-xs bg-white"
             />
+            <input
+              maxLength={4}
+              placeholder="4 số cuối CCCD (đối chiếu quên MK)"
+              value={form.cccdLast4}
+              onChange={(e) => setForm({ ...form, cccdLast4: e.target.value.replace(/\D/g, '').slice(0, 4) })}
+              className="px-3 py-2 rounded border border-slate-300 text-xs bg-white"
+            />
             <label className="flex items-center gap-2 text-xs text-slate-700">
               <input
                 type="checkbox"
@@ -648,6 +661,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
             <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
               <tr>
                 <th className="px-4 py-2.5">Mã NV / Tài khoản</th>
+                {isItOrAdmin && <th className="px-4 py-2.5">Mật khẩu (IT)</th>}
                 <th className="px-4 py-2.5">Họ và tên</th>
                 <th className="px-4 py-2.5">Nhóm / Phòng</th>
                 <th className="px-4 py-2.5">Vai trò</th>
@@ -655,7 +669,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
                 <th className="px-4 py-2.5">Thiết bị ĐT</th>
                 <th className="px-4 py-2.5">4G/5G Ngoài (Bấm để đổi)</th>
                 <th className="px-4 py-2.5">Hồ sơ / CV</th>
-                {isHrOrAdmin && <th className="px-4 py-2.5 text-right">Thao tác</th>}
+                {(isHrOrAdmin || isItOrAdmin) && <th className="px-4 py-2.5 text-right">Thao tác</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 tabular-nums">
@@ -680,8 +694,37 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
                     <div className="font-semibold text-slate-700">{u.employeeCode}</div>
                     <div className="text-[11px] text-blue-600">{u.username}</div>
                   </td>
+                  {isItOrAdmin && (
+                    <td className="px-4 py-2.5 font-mono">
+                      {u.lastPlainPassword ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[11px]">
+                            {u.lastPlainPassword}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(`TK: ${u.username} | MK: ${u.lastPlainPassword}`);
+                              setCopiedPwId(u.id);
+                              setTimeout(() => setCopiedPwId(null), 1500);
+                            }}
+                            className="text-[10px] text-blue-600 hover:underline font-sans font-semibold"
+                          >
+                            {copiedPwId === u.id ? 'Đã copy' : 'Copy'}
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 font-sans italic">Chưa ghi nhận</span>
+                      )}
+                    </td>
+                  )}
                   <td className="px-4 py-2.5 font-semibold text-slate-900">
                     <div>{u.fullName}</div>
+                    {(u.phone || u.cccdLast4) && (
+                      <div className="text-[10px] text-slate-400 font-normal font-mono">
+                        {u.phone || '-'} {u.cccdLast4 ? `• CCCD *${u.cccdLast4}` : ''}
+                      </div>
+                    )}
                     {!u.isActive && (
                       <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-semibold">
                         Đã khóa {u.offboardedAt ? `(${new Date(u.offboardedAt).toLocaleDateString('vi-VN')})` : ''}
@@ -751,16 +794,16 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
                       Hồ sơ ({u._count?.documents ?? 0})
                     </button>
                   </td>
-                  {isHrOrAdmin && (
+                  {(isHrOrAdmin || isItOrAdmin) && (
                     <td className="px-4 py-2.5 text-right space-x-1.5">
                       <button
                         type="button"
                         onClick={() => openEditModal(u)}
                         className="px-2 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 text-[11px] font-semibold"
                       >
-                        Sửa
+                        {isHrOrAdmin ? 'Sửa' : 'Tài khoản / MK'}
                       </button>
-                      {u.id !== currentUser.id && (
+                      {isHrOrAdmin && u.id !== currentUser.id && (
                         u.isActive ? (
                           <button
                             onClick={() => handleOffboard(u.id, u.fullName)}
@@ -896,7 +939,7 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
               </div>
 
               <div className="px-5 pt-3 border-b border-slate-200 flex gap-4 text-xs font-semibold">
-                {isHrOrAdmin && (
+                {(isHrOrAdmin || isItOrAdmin) && (
                   <button
                     type="button"
                     onClick={() => setDrawerTab('INFO')}
@@ -923,31 +966,49 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
               </div>
 
               <div className="flex-1 overflow-y-auto p-5">
-                {drawerTab === 'INFO' && isHrOrAdmin ? (
+                {drawerTab === 'INFO' && (isHrOrAdmin || isItOrAdmin) ? (
                   <form onSubmit={handleSaveEditUser} className="space-y-4">
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">Họ và tên</label>
                       <input
                         required
+                        disabled={!isHrOrAdmin}
                         value={editForm.fullName}
                         onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs disabled:bg-slate-50"
                       />
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">Số điện thoại</label>
-                      <input
-                        value={editForm.phone}
-                        onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
-                      />
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Số điện thoại</label>
+                        <input
+                          disabled={!isHrOrAdmin}
+                          value={editForm.phone}
+                          onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs disabled:bg-slate-50"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">4 số cuối CCCD</label>
+                        <input
+                          disabled={!isHrOrAdmin}
+                          maxLength={4}
+                          placeholder="VD: 1234"
+                          value={editForm.cccdLast4}
+                          onChange={(e) =>
+                            setEditForm({ ...editForm, cccdLast4: e.target.value.replace(/\D/g, '').slice(0, 4) })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono disabled:bg-slate-50"
+                        />
+                      </div>
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">Vai trò</label>
                       <select
+                        disabled={!isHrOrAdmin}
                         value={editForm.role}
                         onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white disabled:bg-slate-50"
                       >
                         {Object.entries(ROLE_LABELS).map(([k, v]) => (
                           <option key={k} value={k}>
@@ -959,9 +1020,10 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">Phòng ban / Nhóm</label>
                       <select
+                        disabled={!isHrOrAdmin}
                         value={editForm.departmentId}
                         onChange={(e) => setEditForm({ ...editForm, departmentId: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white disabled:bg-slate-50"
                       >
                         <option value="">-- Chưa phân nhóm --</option>
                         {depts.map((d) => (
@@ -971,30 +1033,70 @@ export default function StaffManagementView({ currentUser }: { currentUser: any 
                         ))}
                       </select>
                     </div>
-                    <button
-                      type="submit"
-                      className="w-full py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
-                    >
-                      Lưu thay đổi
-                    </button>
+                    {isHrOrAdmin && (
+                      <button
+                        type="submit"
+                        className="w-full py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+                      >
+                        Lưu thay đổi
+                      </button>
+                    )}
 
                     <div className="pt-4 border-t border-slate-200 space-y-2.5">
                       <div className="text-xs font-bold text-slate-900">Tài khoản & Cấp lại mật khẩu</div>
-                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
-                        <div>Tên đăng nhập: <span className="font-mono font-bold text-blue-700">{activeUser.username}</span></div>
+                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+                        <div>Tên đăng nhập: <span className="font-mono font-bold text-blue-700">{editUser.username}</span></div>
+                        {isItOrAdmin && (
+                          <div>
+                            Mật khẩu hiện tại:{' '}
+                            <span className="font-mono font-bold text-amber-800">
+                              {editUser.lastPlainPassword || 'Chưa ghi nhận (hãy bấm cấp lại)'}
+                            </span>
+                          </div>
+                        )}
                         <div className="text-[11px] text-slate-500">
-                          Mật khẩu được mã hóa một chiều (bcrypt) để bảo mật. Admin có thể cấp lại mật khẩu tạm 1 lần bên dưới:
+                          {isItOrAdmin
+                            ? 'Khi cấp lại mật khẩu tạm 1 lần, hệ thống sẽ hiện mật khẩu mới ngay bên dưới để IT copy gửi cho nhân viên (nhân viên đăng nhập xong sẽ bắt buộc đổi mật khẩu mới).'
+                            : 'HR không xem được mật khẩu nhân viên. Nếu cần cấp lại mật khẩu tạm 1 lần, bấm nút bên dưới và copy gửi cho nhân viên.'}
                         </div>
                       </div>
+
+                      {resetResult && (
+                        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs space-y-2">
+                          <div className="font-bold text-emerald-900">Đã cấp mật khẩu tạm 1 lần thành công!</div>
+                          <div className="font-mono text-emerald-800">
+                            TK: <b>{resetResult.username}</b> | MK tạm: <b className="text-sm">{resetResult.tempPassword}</b>
+                          </div>
+                          <div className="text-[11px] text-emerald-700">
+                            Hệ thống KHÔNG tự gửi tin nhắn ra ngoài; vui lòng bấm Copy và gửi cho nhân viên qua Chat/Zalo.
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(
+                                `Tài khoản: ${resetResult.username}\nMật khẩu tạm 1 lần: ${resetResult.tempPassword}\n(Đăng nhập xong vui lòng đổi mật khẩu mới ngay)`,
+                              );
+                              setMsg('Đã copy tài khoản & mật khẩu tạm vào clipboard!');
+                            }}
+                            className="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                          >
+                            Copy Tài khoản & MK tạm
+                          </button>
+                        </div>
+                      )}
+
                       <button
                         type="button"
                         onClick={async () => {
-                          if (!confirm(`Cấp lại mật khẩu tạm 1 lần cho ${activeUser.fullName} (${activeUser.username})?`)) return;
-                          const res = await apiFetch(`/api/hr/users/${activeUser.id}/reset-password`, {
+                          if (!confirm(`Cấp lại mật khẩu tạm 1 lần cho ${editUser.fullName} (${editUser.username})?`)) return;
+                          const res = await apiFetch(`/api/hr/users/${editUser.id}/reset-password`, {
                             method: 'POST',
                             body: JSON.stringify({}),
                           });
+                          setResetResult({ username: res.username, tempPassword: res.tempPassword });
+                          setEditUser((prev: any) => (prev ? { ...prev, lastPlainPassword: res.tempPassword } : prev));
                           setMsg(`Tài khoản: ${res.username} | MK tạm mới: ${res.tempPassword} (Bắt buộc đổi MK khi đăng nhập)`);
+                          load();
                         }}
                         className="w-full py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold"
                       >
