@@ -214,9 +214,47 @@ function ensureAutoStartAndWatchdog() {
   }
 }
 
-async function checkAndSelfUpdate() {
+async function checkAndSelfUpdate(interactive = false) {
   if (!app.isPackaged || process.platform !== 'win32') return false;
   const prevNoAsar = process.noAsar;
+  let updateWin = null;
+  const openProgressWin = () => {
+    if (updateWin && !updateWin.isDestroyed()) return updateWin;
+    updateWin = new BrowserWindow({
+      width: 440,
+      height: 210,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      alwaysOnTop: true,
+      title: 'Cập nhật CorpNet Workspace',
+      icon: path.join(__dirname, 'icon.png'),
+      webPreferences: { contextIsolation: true, nodeIntegration: false },
+    });
+    updateWin.setMenuBarVisibility(false);
+    const html = `<!DOCTYPE html><html><body style="font-family:Segoe UI,sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:22px;display:flex;flex-direction:column;justify-content:center;gap:12px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div style="font-size:14px;font-weight:700;">CorpNet Workspace Updater</div>
+        <div id="pct" style="font-size:12px;font-weight:700;color:#38bdf8;">10%</div>
+      </div>
+      <div id="status" style="font-size:12px;color:#cbd5e1;">Đang kiểm tra phiên bản mới từ Server...</div>
+      <div style="width:100%;height:8px;background:#1e293b;border-radius:999px;overflow:hidden;">
+        <div id="bar" style="width:10%;height:100%;background:linear-gradient(90deg,#2563eb,#38bdf8);transition:width .25s ease;"></div>
+      </div>
+      <div style="font-size:11px;color:#64748b;">Vui lòng không tắt máy, ứng dụng sẽ tự mở lại sau khi hoàn tất.</div>
+    </body></html>`;
+    updateWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    return updateWin;
+  };
+  const setProgress = (pct, text) => {
+    if (!updateWin || updateWin.isDestroyed()) return;
+    updateWin.webContents
+      .executeJavaScript(
+        `document.getElementById('pct').innerText=${JSON.stringify(pct + '%')};document.getElementById('bar').style.width=${JSON.stringify(pct + '%')};document.getElementById('status').innerText=${JSON.stringify(text)};`,
+      )
+      .catch(() => {});
+  };
+
   try {
     process.noAsar = true;
     const resourcesDir = path.join(path.dirname(process.execPath), 'resources');
@@ -224,34 +262,63 @@ async function checkAndSelfUpdate() {
     const newAsar = path.join(resourcesDir, 'app.asar.new');
     if (!fs.existsSync(currentAsar)) return false;
 
+    if (interactive) openProgressWin();
+
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
-    const metaRes = await fetch(`${SERVER_API}/agent-dist/latest.json`, { signal: controller.signal });
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const metaRes = await fetch(`${SERVER_API}/agent-dist/latest.json?t=${Date.now()}`, { signal: controller.signal });
     clearTimeout(timer);
-    if (!metaRes.ok) return false;
+    if (!metaRes.ok) {
+      if (updateWin && !updateWin.isDestroyed()) updateWin.close();
+      return false;
+    }
     const meta = await metaRes.json();
-    if (!meta?.sha256 || !meta?.asarUrl) return false;
+    if (!meta?.sha256 || !meta?.asarUrl) {
+      if (updateWin && !updateWin.isDestroyed()) updateWin.close();
+      return false;
+    }
 
     const localBuf = fs.readFileSync(currentAsar);
     const localHash = crypto.createHash('sha256').update(localBuf).digest('hex');
-    if (localHash === meta.sha256) return false;
+    if (localHash === meta.sha256) {
+      if (updateWin && !updateWin.isDestroyed()) updateWin.close();
+      return false;
+    }
 
-    const dlRes = await fetch(`${SERVER_API}${meta.asarUrl}`);
-    if (!dlRes.ok) return false;
+    openProgressWin();
+    setProgress(35, `Tìm thấy bản v${meta.version || 'mới'}! Đang tải gói cập nhật...`);
+
+    const dlRes = await fetch(`${SERVER_API}${meta.asarUrl}?t=${Date.now()}`);
+    if (!dlRes.ok) {
+      if (updateWin && !updateWin.isDestroyed()) updateWin.close();
+      return false;
+    }
     const arr = Buffer.from(await dlRes.arrayBuffer());
+    setProgress(75, 'Đang kiểm tra toàn vẹn dữ liệu (SHA-256)...');
     const dlHash = crypto.createHash('sha256').update(arr).digest('hex');
-    if (dlHash !== meta.sha256) return false;
+    if (dlHash !== meta.sha256) {
+      if (updateWin && !updateWin.isDestroyed()) updateWin.close();
+      return false;
+    }
 
+    setProgress(92, 'Đang cài đặt & khởi động lại CorpNet Workspace...');
     fs.writeFileSync(newAsar, arr);
-    const psCmd = `Start-Sleep -Seconds 2; Move-Item -Force '${newAsar.replace(/'/g, "''")}' '${currentAsar.replace(/'/g, "''")}'; Start-Process '${process.execPath.replace(/'/g, "''")}'`;
+    await new Promise((r) => setTimeout(r, 450));
+
+    const escapedNew = newAsar.replace(/'/g, "''");
+    const escapedCur = currentAsar.replace(/'/g, "''");
+    const escapedExe = process.execPath.replace(/'/g, "''");
+    const psCmd = `Wait-Process -Id ${process.pid} -Timeout 15 -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 400; for ($i=0; $i -lt 12; $i++) { try { Move-Item -Force '${escapedNew}' '${escapedCur}' -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 500 } }; Start-Process -FilePath '${escapedExe}'`;
     spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', psCmd], {
       detached: true,
       stdio: 'ignore',
     }).unref();
+    app.releaseSingleInstanceLock();
     app.isQuitting = true;
     app.exit(0);
     return true;
   } catch {
+    if (updateWin && !updateWin.isDestroyed()) updateWin.close();
     return false;
   } finally {
     process.noAsar = prevNoAsar;
@@ -327,7 +394,7 @@ app.whenReady().then(async () => {
       {
         label: 'Kiểm tra cập nhật ngay',
         click: async () => {
-          const updated = await checkAndSelfUpdate();
+          const updated = await checkAndSelfUpdate(true);
           if (!updated) {
             dialog.showMessageBox(mainWindow, {
               type: 'info',
