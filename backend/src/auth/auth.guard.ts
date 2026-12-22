@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 
 let cachedOfficePublicIpv4: string | null = null;
 let cachedOfficePublicIpv6Prefix: string | null = null;
+let lastIpRefreshAt = 0;
 
 function getIpv6Prefix64(ip: string): string | null {
   if (!ip.includes(':')) return null;
@@ -18,16 +19,21 @@ function getIpv6Prefix64(ip: string): string | null {
   return parts.length >= 4 ? parts.slice(0, 4).join(':') + ':' : null;
 }
 
-(async () => {
+export async function refreshOfficePublicIps() {
+  lastIpRefreshAt = Date.now();
   try {
-    const res4 = await fetch('https://api.ipify.org?format=text');
-    if (res4.ok) cachedOfficePublicIpv4 = (await res4.text()).trim();
+    const res4 = await fetch('https://api4.ipify.org?format=text');
+    if (res4.ok) {
+      const txt = (await res4.text()).trim();
+      if (txt && !txt.includes(':')) cachedOfficePublicIpv4 = txt;
+    }
   } catch {}
   try {
-    const res6 = await fetch('https://api64.ipify.org?format=text');
+    const res6 = await fetch('https://api6.ipify.org?format=text');
     if (res6.ok) {
       const ip6 = (await res6.text()).trim();
-      cachedOfficePublicIpv6Prefix = getIpv6Prefix64(ip6);
+      const pref = getIpv6Prefix64(ip6);
+      if (pref) cachedOfficePublicIpv6Prefix = pref;
     }
   } catch {}
   if (!cachedOfficePublicIpv6Prefix) {
@@ -42,7 +48,12 @@ function getIpv6Prefix64(ip: string): string | null {
       if (cachedOfficePublicIpv6Prefix) break;
     }
   }
-})();
+}
+
+refreshOfficePublicIps();
+setInterval(() => {
+  refreshOfficePublicIps().catch(() => {});
+}, 5 * 60 * 1000);
 
 export function getClientIp(req: any): string {
   const cfIp = req.headers?.['cf-connecting-ip'];
@@ -57,18 +68,32 @@ export function getClientIp(req: any): string {
 }
 
 export function isLanIp(ip: string): boolean {
-  const cleanIp = ip.replace(/^::ffff:/, '');
+  const cleanIp = ip.replace(/^::ffff:/, '').trim();
+  if (Date.now() - lastIpRefreshAt > 5 * 60 * 1000 || !cachedOfficePublicIpv4) {
+    refreshOfficePublicIps().catch(() => {});
+  }
   if (cachedOfficePublicIpv4 && cleanIp === cachedOfficePublicIpv4) {
     return true;
   }
   if (cachedOfficePublicIpv6Prefix && cleanIp.startsWith(cachedOfficePublicIpv6Prefix)) {
     return true;
   }
-  const prefixes = (process.env.LAN_SUBNET_PREFIXES || '127.0.0.1,::1,192.168.,10.,172.16.')
+  if (cleanIp === '127.0.0.1' || cleanIp === '::1' || cleanIp === 'localhost') {
+    return true;
+  }
+  // Full RFC1918 private IPv4 ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16)
+  if (cleanIp.startsWith('192.168.') || cleanIp.startsWith('10.')) {
+    return true;
+  }
+  if (cleanIp.startsWith('172.')) {
+    const second = Number(cleanIp.split('.')[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  const extraPrefixes = (process.env.LAN_SUBNET_PREFIXES || '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  return prefixes.some((p) => cleanIp === p || cleanIp.startsWith(p));
+  return extraPrefixes.some((p) => cleanIp === p || cleanIp.startsWith(p));
 }
 
 @Injectable()
