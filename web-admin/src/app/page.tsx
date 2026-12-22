@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import {
   LayoutDashboard,
@@ -48,6 +48,8 @@ export default function HomePage() {
   const [openTicketCount, setOpenTicketCount] = useState(0);
   const [pendingLeaveCount, setPendingLeaveCount] = useState(0);
   const [pendingUserReqCount, setPendingUserReqCount] = useState(0);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const activeTabRef = useRef<TabKey>('dashboard');
   const [toastMsg, setToastMsg] = useState<{ text: string; tab: TabKey } | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -94,7 +96,30 @@ export default function HomePage() {
     const { url, transports } = getSocketConfig();
     const socket = io(url, { auth: { token }, transports });
 
+    const playNotifySound = () => {
+      try {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const playTone = (freq: number, start: number, dur: number) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime + start);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + start);
+          osc.stop(ctx.currentTime + start + dur);
+        };
+        playTone(880, 0, 0.12);
+        playTone(1174, 0.1, 0.16);
+      } catch {}
+    };
+
     const pushNotif = (text: string, tab: TabKey) => {
+      playNotifySound();
       setToastMsg({ text, tab });
       setNotifications((prev) => [
         {
@@ -108,6 +133,19 @@ export default function HomePage() {
       ]);
       setTimeout(() => setToastMsg(null), 6000);
     };
+
+    socket.on('new_message', (m: any) => {
+      if (!m || m.senderId === user.id) return;
+      const preview = m.messageType === 'STICKER' ? '[Sticker]' : m.content || 'Tin nhắn mới';
+      if (activeTabRef.current !== 'chat' || document.hidden) {
+        setUnreadChatCount((c) => {
+          const next = c + 1;
+          document.title = `(${next}) LAN-HR Enterprise`;
+          return next;
+        });
+        pushNotif(`${m.sender?.fullName || 'Đồng nghiệp'}: ${preview}`, 'chat');
+      }
+    });
 
     socket.on('ticket_created', (t: any) => {
       refreshTicketBadge();
@@ -166,6 +204,14 @@ export default function HomePage() {
       socket.disconnect();
     };
   }, [user?.id]);
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+    if (activeTab === 'chat') {
+      setUnreadChatCount(0);
+      document.title = 'LAN-HR Enterprise Suite';
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -385,6 +431,11 @@ export default function HomePage() {
               >
                 <Icon className="w-4 h-4 shrink-0" />
                 <span className="flex-1 text-left">{item.label}</span>
+                {item.key === 'chat' && unreadChatCount > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-red-500 text-white tabular-nums">
+                    {unreadChatCount}
+                  </span>
+                )}
                 {item.key === 'network' && openTicketCount > 0 && (
                   <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-red-500 text-white tabular-nums">
                     {openTicketCount}

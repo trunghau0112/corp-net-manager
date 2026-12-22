@@ -3,10 +3,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { isLanIp } from '../auth/auth.guard';
+import { ChatGateway } from '../chat/chat.gateway';
 
 function todayStr(): string {
   const now = new Date();
@@ -18,7 +20,10 @@ function todayStr(): string {
 
 @Injectable()
 export class AttendanceService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private chatGateway?: ChatGateway,
+  ) {}
 
   async createQrChallenge(
     user: any,
@@ -213,7 +218,13 @@ export class AttendanceService {
 
     const log = await this.prisma.attendanceLog.upsert({
       where: { userId_date: { userId: user.id, date: today } },
-      update: {},
+      update: {
+        checkOutAt: null,
+        isAutoCheckout: false,
+        needsConfirmation: false,
+        deviceId,
+        ipAddress,
+      },
       create: {
         userId: user.id,
         date: today,
@@ -230,6 +241,7 @@ export class AttendanceService {
       where: { id: user.id },
       data: { workStatus: 'ONLINE' },
     });
+    this.chatGateway?.server?.emit('attendance_updated', { userId: user.id, date: today });
 
     return log;
   }
@@ -250,6 +262,7 @@ export class AttendanceService {
       where: { id: userId },
       data: { workStatus: 'OFFLINE' },
     });
+    this.chatGateway?.server?.emit('attendance_updated', { userId, date: today });
     return updated;
   }
 

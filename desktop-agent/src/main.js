@@ -129,6 +129,30 @@ function openWorkspaceWindow(token) {
     height: 820,
     title: 'LAN-HR Workspace',
   });
+  // 16x16 red notification dot for Windows Taskbar overlay badge (like Zalo/Telegram)
+  const redDotPng =
+    'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWElEQVQ4T2NkoBAwUqifAaN8RsZ/DFQAjIx4DCBLQDAxN1DFAAaG/wxkGgDWAJJdD/wHyJph+P///2QZgGwKSAOkaUB1AZJdD5Q1gGTXA9Q2gGTXA8QAAH4kJ40fR2nEAAAAAElFTkSuQmCC';
+  const badgeIcon = nativeImage.createFromBuffer(Buffer.from(redDotPng, 'base64'));
+  workspaceWindow.on('page-title-updated', (_e, title) => {
+    const m = String(title || '').match(/^\((\d+)\)/);
+    if (m && !workspaceWindow.isFocused()) {
+      workspaceWindow.flashFrame(true);
+      if (process.platform === 'win32') {
+        workspaceWindow.setOverlayIcon(badgeIcon, `${m[1]} thông báo mới`);
+      }
+    } else if (!m) {
+      workspaceWindow.flashFrame(false);
+      if (process.platform === 'win32') {
+        workspaceWindow.setOverlayIcon(null, '');
+      }
+    }
+  });
+  workspaceWindow.on('focus', () => {
+    workspaceWindow.flashFrame(false);
+    if (process.platform === 'win32') {
+      workspaceWindow.setOverlayIcon(null, '');
+    }
+  });
   workspaceWindow.webContents.on('did-navigate', (_e, url) => {
     if (url.includes('desktopLogout=1')) {
       workspaceWindow.hide();
