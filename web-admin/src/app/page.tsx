@@ -72,6 +72,8 @@ export default function HomePage() {
   const [reqMsg, setReqMsg] = useState('');
   const [reqErr, setReqErr] = useState('');
   const [myUnameReqs, setMyUnameReqs] = useState<any[]>([]);
+  const [agentVersion, setAgentVersion] = useState<string | null>(null);
+  const [latestAgentVersion, setLatestAgentVersion] = useState<string | null>(null);
   const [oldPw, setOldPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [pwErr, setPwErr] = useState('');
@@ -181,6 +183,21 @@ export default function HomePage() {
     refreshTicketBadge(user);
     refreshHrBadges(user);
     refreshTodayCheckin(user);
+    const checkAgentUpdate = async () => {
+      try {
+        const agent = (window as any).lanHrAgent;
+        if (!agent?.getAppVersion) return;
+        const curVer = await agent.getAppVersion();
+        setAgentVersion(curVer);
+        const r = await fetch(`/agent-dist/latest.json?t=${Date.now()}`);
+        if (r.ok) {
+          const meta = await r.json();
+          if (meta?.version) setLatestAgentVersion(meta.version);
+        }
+      } catch {}
+    };
+    checkAgentUpdate();
+    const updateTimer = setInterval(checkAgentUpdate, 5 * 60 * 1000);
     const onLocalTicketRefresh = () => refreshTicketBadge(user);
     window.addEventListener('lanhr:tickets-updated', onLocalTicketRefresh);
     const token = localStorage.getItem('lan_hr_token');
@@ -292,6 +309,7 @@ export default function HomePage() {
     });
 
     return () => {
+      clearInterval(updateTimer);
       window.removeEventListener('lanhr:tickets-updated', onLocalTicketRefresh);
       socket.disconnect();
     };
@@ -838,6 +856,24 @@ export default function HomePage() {
         </nav>
 
         <main className="flex-1 p-4 lg:p-6 overflow-y-auto pb-20 md:pb-6">
+          {agentVersion && latestAgentVersion && agentVersion !== latestAgentVersion && (
+            <div className="mb-4 p-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2">
+                <Download className="w-4 h-4 shrink-0" />
+                <span>
+                  Đã có phiên bản mới <b>CorpNet Desktop Agent v{latestAgentVersion}</b> (máy bạn đang chạy{' '}
+                  <span className="font-mono">v{agentVersion}</span>).
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => (window as any).lanHrAgent?.checkForUpdate?.()}
+                className="px-3.5 py-1.5 rounded-lg bg-white text-blue-700 hover:bg-blue-50 font-bold shadow-xs"
+              >
+                Cập nhật ngay
+              </button>
+            </div>
+          )}
           {toastMsg && (
             <div
               onClick={() => {
@@ -954,6 +990,33 @@ export default function HomePage() {
                     </div>
                   </div>
                 </div>
+
+                {agentVersion && (
+                  <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="font-bold text-blue-900">Phiên bản Desktop Agent: v{agentVersion}</div>
+                      <div className="text-[11px] text-blue-700 mt-0.5">
+                        {latestAgentVersion && latestAgentVersion !== agentVersion
+                          ? `Có bản mới v${latestAgentVersion} sẵn sàng cài đặt.`
+                          : 'Ứng dụng tự động kiểm tra bản mới từ Server.'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await (window as any).lanHrAgent?.checkForUpdate?.();
+                        if (res?.status === 'up_to_date') {
+                          alert(`Bạn đang dùng phiên bản mới nhất (v${agentVersion}).`);
+                        } else if (res?.status === 'error') {
+                          alert(res.message || 'Không kiểm tra được bản cập nhật.');
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold shrink-0"
+                    >
+                      Kiểm tra cập nhật
+                    </button>
+                  </div>
+                )}
 
                 {/* Request Username Change */}
                 <div className="space-y-3 pt-3 border-t border-slate-200">

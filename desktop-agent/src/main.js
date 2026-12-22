@@ -329,13 +329,26 @@ async function checkAndSelfUpdate(interactive = false) {
     fs.writeFileSync(newAsar, arr);
     await new Promise((r) => setTimeout(r, 450));
 
-    const escapedNew = newAsar.replace(/'/g, "''");
-    const escapedCur = currentAsar.replace(/'/g, "''");
-    const escapedExe = process.execPath.replace(/'/g, "''");
-    const psCmd = `Wait-Process -Id ${process.pid} -Timeout 15 -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 400; for ($i=0; $i -lt 12; $i++) { try { Move-Item -Force '${escapedNew}' '${escapedCur}' -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 500 } }; Start-Process -FilePath '${escapedExe}'`;
-    spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', psCmd], {
+    const updaterBat = path.join(os.tmpdir(), `corpnet_update_${Date.now()}.bat`);
+    const batLines = [
+      '@echo off',
+      'set c=0',
+      ':retry',
+      'ping -n 2 127.0.0.1 >nul',
+      `move /y "${newAsar}" "${currentAsar}" >nul 2>&1`,
+      'if errorlevel 1 (',
+      '  set /a c+=1',
+      '  if %c% lss 15 goto retry',
+      ')',
+      `start "" "${process.execPath}"`,
+      'del "%~f0"',
+    ].join('\r\n');
+    fs.writeFileSync(updaterBat, batLines, 'utf8');
+
+    spawn('cmd.exe', ['/c', updaterBat], {
       detached: true,
       stdio: 'ignore',
+      windowsHide: true,
     }).unref();
     app.releaseSingleInstanceLock();
     app.isQuitting = true;
@@ -424,6 +437,8 @@ app.whenReady().then(async () => {
 
 ipcMain.handle('get-hardware-info', () => getHardwareInfo());
 ipcMain.handle('get-config', () => ({ serverApi: SERVER_API, webUrl: WEB_URL }));
+ipcMain.handle('get-app-version', () => AGENT_VERSION);
+ipcMain.handle('check-for-update', async () => checkAndSelfUpdate(true));
 ipcMain.handle('verify-exit-pin', async (_e, pin) => {
   try {
     const cleanPin = String(pin || '').trim();
