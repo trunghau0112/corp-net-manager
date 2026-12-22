@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Xác nhận thoát (IT)</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .title { font-size: 14px; font-weight: 700; }
+    .sub { font-size: 11px; color: #94a3b8; line-height: 1.4; }
+    input {
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #fff;
+      font-size: 15px;
+      letter-spacing: 3px;
+      outline: none;
+    }
+    input:focus { border-color: #3b82f6; }
+    .err { font-size: 11px; color: #f87171; min-height: 16px; }
+    .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+    button {
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-cancel { border: 1px solid #334155; background: #1e293b; color: #cbd5e1; }
+    .btn-ok { border: none; background: #ef4444; color: #fff; }
+    .btn-ok:disabled { opacity: 0.6; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="title">Nhập Mã IT cấp để thoát</div>
+  <div class="sub">Ứng dụng được bảo vệ trong giờ làm việc. Liên hệ IT/Admin để lấy mã thoát 6 số.</div>
+  <input id="pin" type="password" maxlength="12" placeholder="Nhập mã IT 6 số..." autofocus />
+  <div id="err" class="err"></div>
+  <div class="actions">
+    <button type="button" class="btn-cancel" onclick="window.close()">Hủy</button>
+    <button type="button" id="okBtn" class="btn-ok">Xác nhận thoát</button>
+  </div>
+  <script>
+    const okBtn = document.getElementById('okBtn');
+    const pinEl = document.getElementById('pin');
+    const errEl = document.getElementById('err');
+    async function submit() {
+      const val = (pinEl.value || '').trim();
+      if (!val) {
+        errEl.innerText = 'Vui lòng nhập mã IT 6 số!';
+        return;
+      }
+      errEl.innerText = '';
+      okBtn.disabled = true;
+      okBtn.innerText = 'Đang kiểm tra...';
+      try {
+        if (!window.lanHrAgent || !window.lanHrAgent.verifyExitPin) {
+          errEl.innerText = 'Lỗi cầu nối Desktop Agent (hãy khởi động lại app).';
+          okBtn.disabled = false;
+          okBtn.innerText = 'Xác nhận thoát';
+          return;
+        }
+        const ok = await window.lanHrAgent.verifyExitPin(val);
+        if (!ok || !ok.valid) {
+          errEl.innerText = (ok && ok.message) || 'Mã IT không đúng!';
+          okBtn.disabled = false;
+          okBtn.innerText = 'Xác nhận thoát';
+        }
+      } catch (e) {
+        errEl.innerText = 'Không kết nối được Server xác thực';
+        okBtn.disabled = false;
+        okBtn.innerText = 'Xác nhận thoát';
+      }
+    }
+    okBtn.onclick = submit;
+    pinEl.onkeydown = (e) => { if (e.key === 'Enter') submit(); };
+  </script>
+</body>
+</html>
