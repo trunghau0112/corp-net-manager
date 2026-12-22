@@ -7,6 +7,7 @@ const nextConfig = {
       { source: '/api/:path*', destination: `${backend}/api/:path*` },
       { source: '/uploads/:path*', destination: `${backend}/uploads/:path*` },
       { source: '/agent-dist/:path*', destination: `${backend}/agent-dist/:path*` },
+      { source: '/agent-ui/:path*', destination: `${backend}/agent-ui/:path*` },
       { source: '/socket.io/:path*', destination: `${backend}/socket.io/:path*` },
     ];
   },

@@ -7,17 +7,32 @@ const dgram = require('dgram');
 const { execSync, spawn } = require('child_process');
 const QRCode = require('qrcode');
 
-let SERVER_API = process.env.LAN_HR_API || 'http://127.0.0.1:4000';
-let WEB_URL = process.env.LAN_HR_WEB || 'http://127.0.0.1:3000';
+let SERVER_API = process.env.LAN_HR_API || 'https://checkin.lambofx.net';
+let WEB_URL = process.env.LAN_HR_WEB || 'https://checkin.lambofx.net';
 
 function discoverLanServer(timeoutMs = 1500) {
   return new Promise((resolve) => {
     const client = dgram.createSocket('udp4');
     let done = false;
-    const finish = (res) => {
+    const finish = async (res) => {
       if (done) return;
       done = true;
       try { client.close(); } catch { }
+      if (!res) {
+        try {
+          const c = new AbortController();
+          const t = setTimeout(() => c.abort(), 800);
+          const localCheck = await fetch('http://127.0.0.1:4000/api/health', { signal: c.signal });
+          clearTimeout(t);
+          if (localCheck.ok) {
+            SERVER_API = 'http://127.0.0.1:4000';
+            WEB_URL = 'http://127.0.0.1:3000';
+          }
+        } catch {
+          SERVER_API = process.env.LAN_HR_API || 'https://checkin.lambofx.net';
+          WEB_URL = process.env.LAN_HR_WEB || 'https://checkin.lambofx.net';
+        }
+      }
       resolve(res);
     };
     client.on('message', (msg) => {
@@ -215,7 +230,7 @@ function ensureAutoStartAndWatchdog() {
 }
 
 async function checkAndSelfUpdate(interactive = false) {
-  if (!app.isPackaged || process.platform !== 'win32') return false;
+  if (!app.isPackaged || process.platform !== 'win32') return { status: 'up_to_date' };
   const prevNoAsar = process.noAsar;
   let updateWin = null;
   const openProgressWin = () => {
@@ -260,45 +275,54 @@ async function checkAndSelfUpdate(interactive = false) {
     const resourcesDir = path.join(path.dirname(process.execPath), 'resources');
     const currentAsar = path.join(resourcesDir, 'app.asar');
     const newAsar = path.join(resourcesDir, 'app.asar.new');
-    if (!fs.existsSync(currentAsar)) return false;
+    if (!fs.existsSync(currentAsar)) return { status: 'up_to_date' };
 
     if (interactive) openProgressWin();
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    const metaRes = await fetch(`${SERVER_API}/agent-dist/latest.json?t=${Date.now()}`, { signal: controller.signal });
-    clearTimeout(timer);
-    if (!metaRes.ok) {
-      if (updateWin && !updateWin.isDestroyed()) updateWin.close();
-      return false;
+    const baseCandidates = Array.from(
+      new Set([SERVER_API, 'https://checkin.lambofx.net', 'http://127.0.0.1:4000'].filter(Boolean)),
+    );
+    let meta = null;
+    let activeBase = SERVER_API;
+    for (const base of baseCandidates) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const metaRes = await fetch(`${base}/agent-dist/latest.json?t=${Date.now()}`, { signal: controller.signal });
+        clearTimeout(timer);
+        if (metaRes.ok) {
+          meta = await metaRes.json();
+          activeBase = base;
+          break;
+        }
+      } catch { }
     }
-    const meta = await metaRes.json();
     if (!meta?.sha256 || !meta?.asarUrl) {
       if (updateWin && !updateWin.isDestroyed()) updateWin.close();
-      return false;
+      return { status: 'error', message: 'Không kết nối được Server kiểm tra bản cập nhật.' };
     }
 
     const localBuf = fs.readFileSync(currentAsar);
     const localHash = crypto.createHash('sha256').update(localBuf).digest('hex');
     if (localHash === meta.sha256) {
       if (updateWin && !updateWin.isDestroyed()) updateWin.close();
-      return false;
+      return { status: 'up_to_date' };
     }
 
     openProgressWin();
     setProgress(35, `Tìm thấy bản v${meta.version || 'mới'}! Đang tải gói cập nhật...`);
 
-    const dlRes = await fetch(`${SERVER_API}${meta.asarUrl}?t=${Date.now()}`);
+    const dlRes = await fetch(`${activeBase}${meta.asarUrl}?t=${Date.now()}`);
     if (!dlRes.ok) {
       if (updateWin && !updateWin.isDestroyed()) updateWin.close();
-      return false;
+      return { status: 'error', message: `Tải gói cập nhật thất bại (HTTP ${dlRes.status}).` };
     }
     const arr = Buffer.from(await dlRes.arrayBuffer());
     setProgress(75, 'Đang kiểm tra toàn vẹn dữ liệu (SHA-256)...');
     const dlHash = crypto.createHash('sha256').update(arr).digest('hex');
     if (dlHash !== meta.sha256) {
       if (updateWin && !updateWin.isDestroyed()) updateWin.close();
-      return false;
+      return { status: 'error', message: 'Gói tải về bị lỗi kiểm tra SHA-256.' };
     }
 
     setProgress(92, 'Đang cài đặt & khởi động lại CorpNet Workspace...');
@@ -316,10 +340,10 @@ async function checkAndSelfUpdate(interactive = false) {
     app.releaseSingleInstanceLock();
     app.isQuitting = true;
     app.exit(0);
-    return true;
-  } catch {
+    return { status: 'updating' };
+  } catch (e) {
     if (updateWin && !updateWin.isDestroyed()) updateWin.close();
-    return false;
+    return { status: 'error', message: e?.message || 'Lỗi kiểm tra cập nhật.' };
   } finally {
     process.noAsar = prevNoAsar;
   }
@@ -352,8 +376,8 @@ function openExitPinPrompt() {
 app.whenReady().then(async () => {
   ensureAutoStartAndWatchdog();
   await discoverLanServer();
-  const updating = await checkAndSelfUpdate();
-  if (updating) return;
+  const updateRes = await checkAndSelfUpdate();
+  if (updateRes?.status === 'updating') return;
 
   createWindow();
 
@@ -369,12 +393,18 @@ app.whenReady().then(async () => {
       {
         label: 'Kiểm tra cập nhật ngay',
         click: async () => {
-          const updated = await checkAndSelfUpdate(true);
-          if (!updated) {
+          const res = await checkAndSelfUpdate(true);
+          if (res?.status === 'up_to_date') {
             dialog.showMessageBox(mainWindow, {
               type: 'info',
               title: 'Cập nhật CorpNet Workspace',
               message: `Bạn đang dùng phiên bản mới nhất (v${AGENT_VERSION}).`,
+            });
+          } else if (res?.status === 'error') {
+            dialog.showMessageBox(mainWindow, {
+              type: 'error',
+              title: 'Lỗi cập nhật CorpNet Workspace',
+              message: res.message || 'Không kiểm tra được bản cập nhật.',
             });
           }
         },
