@@ -314,10 +314,11 @@ app.whenReady().then(async () => {
 
   createWindow();
 
-  // 16x16 solid blue PNG data URL so Windows Tray icon is always visible
+  // 32x32 crisp Royal Blue + White "LH" PNG icon so Windows Tray & Taskbar icon is always clearly visible
   const trayPngBase64 =
-    'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAH0lEQVQ4T2NkYGD4z0ABYBw1YNSAUQOGDgYGBgYGAAnQAx/x2N0SAAAAAElFTkSuQmCC';
+    'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAASElEQVR4nGNgGAWDCagmv/5PDzzqgFEHkOwAdIBPDTp71AGjDhh5DiCkbtQBwz8NjAwH4AOjDhieDqA2HnXAqANwOmAUDAQAAGreXdgtCfPVAAAAAElFTkSuQmCC';
   const icon = nativeImage.createFromBuffer(Buffer.from(trayPngBase64, 'base64'));
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setIcon(icon);
   tray = new Tray(icon);
   tray.setToolTip(`LAN-HR Enterprise Agent v${AGENT_VERSION}`);
   tray.setContextMenu(
