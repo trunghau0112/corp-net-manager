@@ -106,6 +106,20 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
     }
   }
 
+  async emitNewMessageToRoom(roomId: string, msg: any) {
+    this.server.to(`room:${roomId}`).emit('new_message', msg);
+    const members = await this.prisma.chatMember.findMany({
+      where: { roomId },
+      select: { userId: true },
+    });
+    for (const m of members) {
+      this.server.in(`user:${m.userId}`).socketsJoin(`room:${roomId}`);
+      if (m.userId !== msg?.senderId) {
+        this.server.to(`user:${m.userId}`).emit('new_message', msg);
+      }
+    }
+  }
+
   @SubscribeMessage('send_message')
   async handleSendMessage(
     @ConnectedSocket() client: Socket,
@@ -122,7 +136,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
     const userId = client.data.userId;
     if (!userId) return;
     const msg = await this.chatService.sendMessage(userId, data);
-    this.server.to(`room:${data.roomId}`).emit('new_message', msg);
+    await this.emitNewMessageToRoom(data.roomId, msg);
     return msg;
   }
 
@@ -131,8 +145,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { roomId: string; fullName: string },
   ) {
-    if (!client.data.userId) return;
-    client.to(`room:${data.roomId}`).emit('user_typing', data);
+    if (!client.data.userId || !data?.roomId) return;
+    client.to(`room:${data.roomId}`).emit('user_typing', {
+      roomId: data.roomId,
+      userId: client.data.userId,
+      fullName: data.fullName,
+    });
   }
 
   // --- Remote IT Support (Consent-First WebRTC Signaling & Input) ---

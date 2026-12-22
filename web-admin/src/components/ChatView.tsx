@@ -51,9 +51,11 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
   const [searchQ, setSearchQ] = useState('');
   const [chatErr, setChatErr] = useState('');
   const [mobileShowChat, setMobileShowChat] = useState(false);
+  const [typingUsers, setTypingUsers] = useState<Record<string, { fullName: string; at: number }>>({});
   const socketRef = useRef<Socket | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTypingEmitRef = useRef<number>(0);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -119,7 +121,47 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
       setAllUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, workStatus: ws } : u)));
     });
 
+    socket.on('user_typing', ({ roomId, userId, fullName }: { roomId: string; userId?: string; fullName: string }) => {
+      if (roomId !== activeRoomIdRef.current || userId === currentUser.id) return;
+      const key = userId || fullName;
+      setTypingUsers((prev) => ({ ...prev, [key]: { fullName, at: Date.now() } }));
+    });
+
+    const typingCleanup = setInterval(() => {
+      const now = Date.now();
+      setTypingUsers((prev) => {
+        const entries = Object.entries(prev).filter(([, v]) => now - v.at < 3000);
+        if (entries.length === Object.keys(prev).length) return prev;
+        return Object.fromEntries(entries);
+      });
+    }, 1000);
+
+    const syncTimer = setInterval(() => {
+      if (activeRoomIdRef.current && !document.hidden) {
+        apiFetch(`/api/chat/rooms/${activeRoomIdRef.current}/messages`)
+          .then((list: any[]) => {
+            if (Array.isArray(list)) {
+              setMessages((prev) => {
+                if (prev.length === list.length && prev[prev.length - 1]?.id === list[list.length - 1]?.id) {
+                  return prev;
+                }
+                return list;
+              });
+            }
+          })
+          .catch(() => {});
+      }
+      loadRooms();
+    }, 3500);
+
+    const dirTimer = setInterval(() => {
+      apiFetch('/api/hr/directory').then(setAllUsers).catch(() => {});
+    }, 15000);
+
     return () => {
+      clearInterval(typingCleanup);
+      clearInterval(syncTimer);
+      clearInterval(dirTimer);
       socket.disconnect();
     };
   }, []);
@@ -604,6 +646,23 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
               </div>
             )}
 
+            {/* Typing Indicator */}
+            {Object.keys(typingUsers).length > 0 && (
+              <div className="px-4 py-1.5 bg-slate-50 border-t border-slate-100 text-[11px] text-blue-600 font-medium flex items-center gap-1.5">
+                <span className="inline-flex gap-0.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-bounce" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-bounce [animation-delay:0.15s]" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-bounce [animation-delay:0.3s]" />
+                </span>
+                <span>
+                  {Object.values(typingUsers)
+                    .map((v) => v.fullName)
+                    .join(', ')}{' '}
+                  đang soạn tin...
+                </span>
+              </div>
+            )}
+
             {/* Compose Bar */}
             <form onSubmit={sendText} className="p-3 border-t border-slate-200 bg-white flex items-center gap-2">
               <input
@@ -631,7 +690,17 @@ export default function ChatView({ currentUser }: { currentUser: any }) {
               <input
                 type="text"
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setInput(val);
+                  if (val.trim() && activeRoom && Date.now() - lastTypingEmitRef.current > 1200) {
+                    lastTypingEmitRef.current = Date.now();
+                    socketRef.current?.emit('typing', {
+                      roomId: activeRoom.id,
+                      fullName: currentUser.fullName,
+                    });
+                  }
+                }}
                 placeholder="Nhập tin nhắn... (@ để nhắc tên, Enter để gửi)"
                 className="flex-1 px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
               />

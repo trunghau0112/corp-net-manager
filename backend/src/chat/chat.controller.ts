@@ -63,7 +63,7 @@ export class ChatController {
     @Req() req: any,
   ) {
     const msg = await this.chatService.sendMessage(req.user.id, { ...body, roomId });
-    this.chatGateway.server.to(`room:${roomId}`).emit('new_message', msg);
+    await this.chatGateway.emitNewMessageToRoom(roomId, msg);
     return msg;
   }
 

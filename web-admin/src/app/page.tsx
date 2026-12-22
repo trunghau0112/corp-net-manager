@@ -53,6 +53,7 @@ export default function HomePage() {
   const [pendingUserReqCount, setPendingUserReqCount] = useState(0);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const activeTabRef = useRef<TabKey>('dashboard');
+  const seenMsgIdsRef = useRef<Set<string>>(new Set());
   const [toastMsg, setToastMsg] = useState<{ text: string; tab: TabKey } | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -233,6 +234,14 @@ export default function HomePage() {
 
     socket.on('new_message', (m: any) => {
       if (!m || m.senderId === user.id) return;
+      if (m.id) {
+        if (seenMsgIdsRef.current.has(m.id)) return;
+        seenMsgIdsRef.current.add(m.id);
+        if (seenMsgIdsRef.current.size > 200) {
+          const first = seenMsgIdsRef.current.values().next().value;
+          if (first) seenMsgIdsRef.current.delete(first);
+        }
+      }
       const preview = m.messageType === 'STICKER' ? '[Sticker]' : m.content || 'Tin nhắn mới';
       if (activeTabRef.current !== 'chat' || document.hidden) {
         setUnreadChatCount((c) => {
