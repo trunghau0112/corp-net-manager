@@ -284,7 +284,7 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
       await apiFetch(`/api/devices/tickets/${t.id}/comments`, {
         method: 'POST',
         body: JSON.stringify({
-          content: `✅ Đã tạo tài khoản cho ${fullName}: Mã NV ${code} | Tên đăng nhập: ${uname} | Mật khẩu mặc định: 123456`,
+          content: `✅ [${currentUser.fullName}] Đã tạo tài khoản cho ${fullName}: Mã NV ${code} | Tên đăng nhập: ${uname} | Mật khẩu mặc định: 123456`,
         }),
       });
       await apiFetch(`/api/devices/tickets/${t.id}`, {
@@ -825,9 +825,9 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
                       <span>•</span>
                       <span className="inline-flex items-center gap-1">
                         <UserCheck className="w-3 h-3 text-blue-600" />
-                        IT phụ trách:{' '}
+                        Người xử lý:{' '}
                         <b className={t.assignedTo ? 'text-blue-700' : 'text-amber-600'}>
-                          {t.assignedTo ? `${t.assignedTo.fullName} (${t.assignedTo.employeeCode})` : 'Chưa có IT nhận'}
+                          {t.assignedTo ? `${t.assignedTo.fullName} (${t.assignedTo.employeeCode})` : 'Chưa có người nhận'}
                         </b>
                       </span>
                       <span>•</span>
@@ -836,7 +836,7 @@ export default function NetworkAndItView({ currentUser }: { currentUser: any }) 
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {isItOrAdmin &&
+                    {['HR', 'IT_HELPDESK', 'SUPER_ADMIN'].includes(currentUser.role) &&
                       t.title.startsWith('[Cấp User Mới]') &&
                       t.status !== 'RESOLVED' && (
                         <button

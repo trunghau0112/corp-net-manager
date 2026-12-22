@@ -178,7 +178,8 @@ export class DevicesService {
     if (!ticket) throw new NotFoundException('Không tìm thấy Ticket');
     if (
       ticket.userId !== currentUser.id &&
-      !['IT_HELPDESK', 'SUPER_ADMIN'].includes(currentUser.role)
+      !['IT_HELPDESK', 'SUPER_ADMIN'].includes(currentUser.role) &&
+      !(currentUser.role === 'HR' && ticket.title.startsWith('[Cấp User Mới]'))
     ) {
       throw new ForbiddenException('Bạn không có quyền bình luận trên Ticket này');
     }
@@ -198,14 +199,17 @@ export class DevicesService {
     });
   }
 
-  async updateTicketStatus(id: string, status: string, assignedToId?: string) {
+  async updateTicketStatus(id: string, status: string, actor: { id: string; role: string }) {
     const existing = await this.prisma.itTicket.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Không tìm thấy Ticket');
+    if (actor.role === 'HR' && !existing.title.startsWith('[Cấp User Mới]')) {
+      throw new ForbiddenException('HR chỉ được hoàn tất Ticket cấp user mới');
+    }
     return this.prisma.itTicket.update({
       where: { id },
       data: {
         status,
-        ...(assignedToId ? { assignedToId } : {}),
+        assignedToId: actor.id,
         ...(status === 'RESOLVED' ? { resolvedAt: new Date() } : {}),
       },
       include: {

@@ -85,10 +85,10 @@ export class DevicesController {
     return ticket;
   }
 
-  @Roles('IT_HELPDESK', 'SUPER_ADMIN')
+  @Roles('HR', 'IT_HELPDESK', 'SUPER_ADMIN')
   @Patch('tickets/:id')
   async updateTicket(@Param('id') id: string, @Body() body: { status: string }, @Req() req: any) {
-    const ticket = await this.devicesService.updateTicketStatus(id, body.status, req.user.id);
+    const ticket = await this.devicesService.updateTicketStatus(id, body.status, req.user);
     this.chatGateway.server.emit('ticket_updated', ticket);
     return ticket;
   }
